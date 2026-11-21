@@ -79,7 +79,22 @@ chatify/
 
 ## Cara Menjalankan Proyek
 
-### 1. Prasyarat
+### Opsi A — One-Command Docker Compose (Direkomendasikan untuk Coding)
+Cukup jalankan satu perintah untuk menyalakan PostgreSQL 17, menyinkronkan skema Drizzle, mengisi data awal (*seed*), dan menjalankan server dengan *hot-reload*:
+```bash
+docker compose up -d
+```
+Aplikasi langsung dapat diakses di `http://localhost:3000` dengan akun demo bawaan:
+- Username: `alice`, `bob`, atau `charlie` | Password: `password123`
+
+Untuk berhenti coding (tanpa menghapus data database):
+```bash
+docker compose down
+```
+
+### Opsi B — Menjalankan Secara Lokal dengan Bun
+
+#### 1. Prasyarat
 - **Bun** (v1.3+ direkomendasikan)
 - **Docker & Docker Compose** (atau PostgreSQL 17 lokal)
 

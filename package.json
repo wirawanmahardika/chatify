@@ -4,11 +4,13 @@
     "module": "src/index.ts",
     "scripts": {
         "dev": "bun run --watch src/index.ts",
+        "start": "bun run src/index.ts",
         "tailwind": "bunx @tailwindcss/cli -i ./public/input.css -o ./public/style.css --watch",
         "build": "bunx @tailwindcss/cli -i ./public/input.css -o ./public/style.css --minify",
         "db:generate": "bunx drizzle-kit generate",
         "db:migrate": "bunx drizzle-kit migrate",
         "db:push": "bunx drizzle-kit push",
+        "db:seed": "bun run src/shared/seed.ts",
         "db:studio": "bunx drizzle-kit studio"
     },
     "dependencies": {
