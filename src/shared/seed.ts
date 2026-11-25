@@ -5,7 +5,7 @@ import {
     messagesTable,
     roomMembersTable,
     roomsTable,
-    sql,
+    sqlite,
     usersTable,
 } from './db';
 import { logger } from './logger';
@@ -122,7 +122,7 @@ async function main() {
         logger.error('Gagal menjalankan seed database', { module: 'seed', error });
         process.exitCode = 1;
     } finally {
-        await sql.end();
+        sqlite.close();
     }
 }
 

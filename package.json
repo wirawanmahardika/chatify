@@ -6,7 +6,7 @@
         "dev": "bun run --watch src/index.ts",
         "start": "bun run src/index.ts",
         "tailwind": "bunx @tailwindcss/cli -i ./public/input.css -o ./public/style.css --watch",
-        "build": "bunx @tailwindcss/cli -i ./public/input.css -o ./public/style.css --minify",
+        "build": "bunx @tailwindcss/cli -i ./public/input.css -o ./public/style.css --minify && bun build --compile --minify --outfile server src/index.ts",
         "db:generate": "bunx drizzle-kit generate",
         "db:migrate": "bunx drizzle-kit migrate",
         "db:push": "bunx drizzle-kit push",
@@ -19,10 +19,9 @@
         "@kitajs/html": "^4.2.13",
         "@tailwindcss/cli": "^4.3.3",
         "alpinejs": "^3.17.5",
-        "drizzle-orm": "^0.45.2",
+        "drizzle-orm": "1.0.0-rc.6",
         "elysia": "^1.4.29",
         "htmx.org": "4.0.2",
-        "postgres": "^4.1.1",
         "tailwindcss": "^4.3.3",
         "zod": "^4.4.3"
     },
@@ -30,7 +29,7 @@
         "@types/bun": "^1.3.14",
         "bun-types": "^1.3.14",
         "daisyui": "^5.7.9",
-        "drizzle-kit": "^0.31.10"
+        "drizzle-kit": "1.0.0-rc.6"
     },
     "overrides": {
         "ws": "^8.20.1",

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const DEV_DB_URL = 'postgres://chatify:chatify_dev_password@localhost:5433/chatify';
+const DEV_DB_URL = './data/chatify.db';
 const DEV_COOKIE_SECRET = 'dev-only-cookie-secret-key-minimum-32-chars';
 
 const envSchema = z
@@ -84,9 +84,7 @@ const envSchema = z
             NODE_ENV: data.NODE_ENV,
             PORT: data.PORT,
             DB_URL: data.DB_URL || DEV_DB_URL,
-            TEST_DB_URL:
-                data.TEST_DB_URL ||
-                'postgres://chatify:chatify_dev_password@localhost:5433/chatify_test',
+            TEST_DB_URL: data.TEST_DB_URL || ':memory:',
             COOKIE_SECRET: data.COOKIE_SECRET || DEV_COOKIE_SECRET,
             S3_ENDPOINT: data.S3_ENDPOINT?.trim() || undefined,
             S3_REGION: data.S3_REGION.trim() || 'us-east-1',

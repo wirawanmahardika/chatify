@@ -1,10 +1,10 @@
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-    schema: './src/shared/db.ts',
+    schema: './src/shared/schema.ts',
     out: './drizzle',
-    dialect: 'postgresql',
+    dialect: 'sqlite',
     dbCredentials: {
-        url: process.env.DB_URL || 'postgres://chatify:chatify_dev_password@localhost:5433/chatify',
+        url: process.env.DB_URL || './data/chatify.db',
     },
 });

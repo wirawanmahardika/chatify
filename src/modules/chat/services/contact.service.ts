@@ -1,4 +1,4 @@
-import { and, eq, ilike, inArray, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, like, ne, or } from 'drizzle-orm';
 import { db, friendshipsTable, usersTable } from '../../../shared/db';
 import { logger } from '../../../shared/logger';
 import { ChatServiceError } from '../errors';
@@ -55,7 +55,7 @@ export class ContactService {
             .where(
                 and(
                     ne(usersTable.id, currentUserId),
-                    isSixDigitId ? eq(usersTable.id, q) : ilike(usersTable.username, `%${q}%`)
+                    isSixDigitId ? eq(usersTable.id, q) : like(usersTable.username, `%${q}%`)
                 )
             )
             .orderBy(usersTable.username)
