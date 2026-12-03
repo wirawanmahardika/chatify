@@ -33,6 +33,9 @@ export const roomWithDetailsSchema = z.object({
 });
 export type RoomWithDetails = z.infer<typeof roomWithDetailsSchema>;
 
+export const E2E_PREFIX = 'e2e:v1:';
+export const isE2ECiphertext = (value: string): boolean => value.startsWith(E2E_PREFIX);
+
 export const messageTypeSchema = z.enum(['text', 'image', 'file']);
 export type MessageType = z.infer<typeof messageTypeSchema>;
 
@@ -42,6 +45,7 @@ export const messageSchema = z.object({
     userId: z.string(),
     type: messageTypeSchema,
     content: z.string(),
+    isEncrypted: z.boolean().optional(),
     attachmentUrl: z.string().nullable().optional(),
     attachmentName: z.string().nullable().optional(),
     createdAt: z.date(),
@@ -96,17 +100,50 @@ const messageContentSchema = z
     .string()
     .trim()
     .min(1, 'Pesan tidak boleh kosong')
-    .max(1000, 'Pesan maksimal 1000 karakter');
+    .refine(
+        (val) => (isE2ECiphertext(val) ? val.length <= 4096 : val.length <= 1000),
+        'Pesan maksimal 1000 karakter'
+    );
 
 export const sendMessageSchema = z.object({
     roomId: z.string().min(1, 'ID ruang obrolan wajib diisi'),
-    content: z
-        .string()
-        .trim()
-        .min(1, 'Pesan tidak boleh kosong')
-        .max(1000, 'Pesan maksimal 1000 karakter'),
+    content: messageContentSchema,
 });
 export type SendMessage = z.infer<typeof sendMessageSchema>;
+
+export const saveIdentityKeysSchema = z.object({
+    publicKey: z
+        .string()
+        .min(10, 'Kunci publik tidak valid')
+        .max(2048, 'Kunci publik terlalu panjang'),
+    encryptedPrivateKey: z
+        .string()
+        .max(8192, 'Cadangan kunci terlalu panjang')
+        .nullable()
+        .optional(),
+});
+export type SaveIdentityKeysBody = z.infer<typeof saveIdentityKeysSchema>;
+
+export const distributeRoomKeysSchema = z.object({
+    keys: z
+        .array(
+            z.object({
+                userId: z.string().min(1, 'ID pengguna wajib diisi'),
+                encryptedKey: z
+                    .string()
+                    .min(10, 'Kunci ruang terenkripsi tidak valid')
+                    .max(4096, 'Kunci ruang terlalu panjang'),
+                senderPublicKey: z
+                    .string()
+                    .min(10, 'Kunci publik pengirim tidak valid')
+                    .max(2048, 'Kunci publik pengirim terlalu panjang'),
+                keyVersion: z.number().int().positive().default(1),
+            })
+        )
+        .min(1, 'Minimal satu kunci anggota harus dikirim')
+        .max(100),
+});
+export type DistributeRoomKeysBody = z.infer<typeof distributeRoomKeysSchema>;
 
 export const wsIncomingMessageSchema = z.discriminatedUnion('type', [
     z.object({

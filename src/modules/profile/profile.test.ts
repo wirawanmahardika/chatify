@@ -100,4 +100,173 @@ describe('Profile Module', () => {
         expect(deleteRes.status).toBe(200);
         expect(deleteRes.headers.get('HX-Refresh')).toBe('true');
     });
+
+    it('POST /profile/info memperbarui identitas, status, dan menolak email duplikat', async () => {
+        const user1 = await authService.register({
+            username: 'profil_satu',
+            password: 'password123',
+        });
+        await authService.register({
+            username: 'profil_dua',
+            password: 'password123',
+        });
+
+        const app = createApp();
+        const login1 = await app.handle(
+            new Request('http://localhost/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: 'profil_satu', password: 'password123' }),
+            })
+        );
+        const cookie1 = login1.headers.get('set-cookie')!;
+
+        const updateRes = await app.handle(
+            new Request('http://localhost/profile/info', {
+                method: 'POST',
+                headers: {
+                    Cookie: cookie1,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    displayName: 'Budi Santoso',
+                    bio: 'Halo dari Chatify',
+                    email: 'Budi@Example.com',
+                    presenceStatus: 'dnd',
+                    customStatus: 'Fokus kerja',
+                }),
+            })
+        );
+        expect(updateRes.status).toBe(200);
+        expect(updateRes.headers.get('HX-Refresh')).toBe('true');
+
+        const updatedUser = await profileService.getUserById(user1.id);
+        expect(updatedUser?.displayName).toBe('Budi Santoso');
+        expect(updatedUser?.bio).toBe('Halo dari Chatify');
+        expect(updatedUser?.email).toBe('budi@example.com');
+        expect(updatedUser?.presenceStatus).toBe('dnd');
+        expect(updatedUser?.customStatus).toBe('Fokus kerja');
+
+        // User kedua tidak boleh memakai email yang sama
+        const login2 = await app.handle(
+            new Request('http://localhost/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: 'profil_dua', password: 'password123' }),
+            })
+        );
+        const cookie2 = login2.headers.get('set-cookie')!;
+
+        const dupRes = await app.handle(
+            new Request('http://localhost/profile/info', {
+                method: 'POST',
+                headers: {
+                    Cookie: cookie2,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    email: 'budi@example.com',
+                    presenceStatus: 'online',
+                }),
+            })
+        );
+        expect(dupRes.status).toBe(400);
+        expect(await dupRes.text()).toContain('Email sudah digunakan');
+    });
+
+    it('mengelola sesi aktif, ubah kata sandi, dan soft delete akun', async () => {
+        const user = await authService.register({
+            username: 'aman_user',
+            password: 'password123',
+        });
+
+        const app = createApp();
+        const loginA = await app.handle(
+            new Request('http://localhost/auth/login', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'DesktopBrowser/1.0',
+                },
+                body: JSON.stringify({ username: 'aman_user', password: 'password123' }),
+            })
+        );
+        const cookieA = loginA.headers.get('set-cookie')!;
+
+        const loginB = await app.handle(
+            new Request('http://localhost/auth/login', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'MobileApp/2.0',
+                },
+                body: JSON.stringify({ username: 'aman_user', password: 'password123' }),
+            })
+        );
+        const cookieB = loginB.headers.get('set-cookie')!;
+
+        const sessionsBefore = await profileService.listSessions(user.id);
+        expect(sessionsBefore.length).toBe(2);
+
+        // Ubah kata sandi dari sesi A -> sesi B harus otomatis keluar, sesi A tetap aktif
+        const passRes = await app.handle(
+            new Request('http://localhost/profile/password', {
+                method: 'POST',
+                headers: {
+                    Cookie: cookieA,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    currentPassword: 'password123',
+                    newPassword: 'passwordBaru456',
+                    confirmPassword: 'passwordBaru456',
+                }),
+            })
+        );
+        expect(passRes.status).toBe(200);
+        expect(await passRes.text()).toContain('Kata sandi berhasil diubah');
+
+        const sessionsAfter = await profileService.listSessions(user.id);
+        expect(sessionsAfter.length).toBe(1);
+
+        // Sesi B sudah tidak valid
+        const profileWithB = await app.handle(
+            new Request('http://localhost/profile', {
+                headers: { Cookie: cookieB },
+            })
+        );
+        expect(profileWithB.status).toBe(302);
+
+        // Sesi A masih valid
+        const profileWithA = await app.handle(
+            new Request('http://localhost/profile', {
+                headers: { Cookie: cookieA },
+            })
+        );
+        expect(profileWithA.status).toBe(200);
+
+        // Soft delete akun
+        const deleteRes = await app.handle(
+            new Request('http://localhost/profile/delete-account', {
+                method: 'POST',
+                headers: {
+                    Cookie: cookieA,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ password: 'passwordBaru456' }),
+            })
+        );
+        expect(deleteRes.status).toBe(200);
+        expect(deleteRes.headers.get('HX-Redirect')).toBe('/auth/login');
+
+        // Login ulang setelah soft delete harus ditolak
+        const loginAfterDelete = await app.handle(
+            new Request('http://localhost/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: 'aman_user', password: 'passwordBaru456' }),
+            })
+        );
+        expect(await loginAfterDelete.text()).toContain('Username atau kata sandi salah');
+    });
 });

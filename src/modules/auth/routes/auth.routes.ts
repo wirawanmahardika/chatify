@@ -21,7 +21,10 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
             }
 
             try {
-                const newSession = await authService.login(body);
+                const newSession = await authService.login(body, {
+                    userAgent: request.headers.get('user-agent'),
+                    ipAddress: getClientIp(request),
+                });
 
                 session.set({
                     value: newSession.id,

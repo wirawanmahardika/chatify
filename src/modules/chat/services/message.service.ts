@@ -13,6 +13,7 @@ import { contactService } from '../../contacts/service';
 import { ChatServiceError } from '../errors';
 import {
     type ChatMessage,
+    isE2ECiphertext,
     MESSAGE_EDIT_WINDOW_MS,
     type Message,
     type MessageType,
@@ -90,6 +91,7 @@ export class MessageService {
                 userId: messagesTable.userId,
                 type: messagesTable.type,
                 content: messagesTable.content,
+                isEncrypted: messagesTable.isEncrypted,
                 attachmentUrl: messagesTable.attachmentUrl,
                 attachmentName: messagesTable.attachmentName,
                 createdAt: messagesTable.createdAt,
@@ -163,6 +165,7 @@ export class MessageService {
                 userId: data.userId,
                 type: data.type ?? 'text',
                 content: data.content,
+                isEncrypted: isE2ECiphertext(data.content),
                 attachmentUrl: data.attachmentUrl ?? null,
                 attachmentName: data.attachmentName ?? null,
                 replyToId,
@@ -173,6 +176,7 @@ export class MessageService {
                 userId: messagesTable.userId,
                 type: messagesTable.type,
                 content: messagesTable.content,
+                isEncrypted: messagesTable.isEncrypted,
                 attachmentUrl: messagesTable.attachmentUrl,
                 attachmentName: messagesTable.attachmentName,
                 createdAt: messagesTable.createdAt,
@@ -203,7 +207,11 @@ export class MessageService {
         if (content !== message.content) {
             await db
                 .update(messagesTable)
-                .set({ content, editedAt: new Date() })
+                .set({
+                    content,
+                    isEncrypted: isE2ECiphertext(content),
+                    editedAt: new Date(),
+                })
                 .where(eq(messagesTable.id, messageId));
         }
 
@@ -393,6 +401,7 @@ export class MessageService {
                 username: usersTable.username,
                 type: messagesTable.type,
                 content: messagesTable.content,
+                isEncrypted: messagesTable.isEncrypted,
                 attachmentUrl: messagesTable.attachmentUrl,
                 attachmentName: messagesTable.attachmentName,
                 createdAt: messagesTable.createdAt,

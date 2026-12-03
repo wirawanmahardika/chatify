@@ -11,9 +11,36 @@ import {
 import { logger } from './logger';
 
 const SEED_USERS = [
-    { id: '100001', friendCode: 'A2B3-C4D5', username: 'alice', password: 'password123' },
-    { id: '100002', friendCode: 'B2C3-D4E5', username: 'bob', password: 'password123' },
-    { id: '100003', friendCode: 'C2D3-E4F5', username: 'charlie', password: 'password123' },
+    {
+        id: '100001',
+        friendCode: 'A2B3-C4D5',
+        username: 'alice',
+        displayName: 'Alice Pratama',
+        bio: 'Product Designer di Chatify',
+        presenceStatus: 'online' as const,
+        customStatus: 'Siap berdiskusi!',
+        password: 'password123',
+    },
+    {
+        id: '100002',
+        friendCode: 'B2C3-D4E5',
+        username: 'bob',
+        displayName: 'Bob Wijaya',
+        bio: 'Backend Engineer',
+        presenceStatus: 'idle' as const,
+        customStatus: null,
+        password: 'password123',
+    },
+    {
+        id: '100003',
+        friendCode: 'C2D3-E4F5',
+        username: 'charlie',
+        displayName: 'Charlie Kusuma',
+        bio: 'QA & Automation',
+        presenceStatus: 'dnd' as const,
+        customStatus: 'Sedang fokus testing',
+        password: 'password123',
+    },
 ];
 
 export async function runSeed() {
@@ -37,6 +64,10 @@ export async function runSeed() {
                 id: u.id,
                 friendCode: u.friendCode,
                 username: u.username,
+                displayName: u.displayName,
+                bio: u.bio,
+                presenceStatus: u.presenceStatus,
+                customStatus: u.customStatus,
                 passwordHash,
                 avatarUrl: null,
             }))

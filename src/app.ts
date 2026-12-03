@@ -4,6 +4,7 @@ import { Elysia } from 'elysia';
 import hxWsJs from 'htmx.org/dist/ext/hx-ws.min.js' with { type: 'file' };
 import htmxJs from 'htmx.org/dist/htmx.min.js' with { type: 'file' };
 import chatPageJs from '../public/js/chat-page.js' with { type: 'file' };
+import e2eeJs from '../public/js/e2ee.js' with { type: 'file' };
 import styleCss from '../public/style.css' with { type: 'file' };
 import { config } from './config';
 import authModule from './modules/auth';
@@ -49,6 +50,9 @@ export function createApp() {
         .get('/public/style.css', () => serveEmbeddedAsset(styleCss, 'text/css; charset=utf-8'))
         .get('/public/js/chat-page.js', () =>
             serveEmbeddedAsset(chatPageJs, 'application/javascript; charset=utf-8')
+        )
+        .get('/public/js/e2ee.js', () =>
+            serveEmbeddedAsset(e2eeJs, 'application/javascript; charset=utf-8')
         )
         .get('/assets/htmx.min.js', () =>
             serveEmbeddedAsset(htmxJs, 'application/javascript; charset=utf-8')

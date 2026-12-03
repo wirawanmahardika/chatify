@@ -11,10 +11,25 @@ export const usersTable = sqliteTable('users', {
     id: text('id').primaryKey(),
     friendCode: text('friend_code').notNull().unique(),
     username: text('username').notNull().unique(),
+    displayName: text('display_name'),
+    bio: text('bio'),
+    email: text('email').unique(),
+    emailVerifiedAt: integer('email_verified_at', { mode: 'timestamp_ms' }),
     passwordHash: text('password_hash').notNull(),
+    passwordChangedAt: integer('password_changed_at', { mode: 'timestamp_ms' }),
+    publicKey: text('public_key'),
+    encryptedPrivateKey: text('encrypted_private_key'),
     avatarUrl: text('avatar_url'),
+    presenceStatus: text('presence_status', { enum: ['online', 'idle', 'dnd', 'offline'] })
+        .default('online')
+        .notNull(),
+    customStatus: text('custom_status'),
     lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }),
+    deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
+        .$defaultFn(() => new Date())
+        .notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
         .$defaultFn(() => new Date())
         .notNull(),
 });
@@ -26,6 +41,14 @@ export const sessionsTable = sqliteTable(
         userId: text('user_id')
             .notNull()
             .references(() => usersTable.id, { onDelete: 'cascade' }),
+        userAgent: text('user_agent'),
+        ipAddress: text('ip_address'),
+        lastActiveAt: integer('last_active_at', { mode: 'timestamp_ms' })
+            .$defaultFn(() => new Date())
+            .notNull(),
+        createdAt: integer('created_at', { mode: 'timestamp_ms' })
+            .$defaultFn(() => new Date())
+            .notNull(),
         expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
     },
     (table) => [index('sessions_user_id_idx').on(table.userId)]
@@ -83,6 +106,7 @@ export const messagesTable = sqliteTable(
             .default('text')
             .notNull(),
         content: text('content').notNull(),
+        isEncrypted: integer('is_encrypted', { mode: 'boolean' }).default(false).notNull(),
         attachmentUrl: text('attachment_url'),
         attachmentName: text('attachment_name'),
         replyToId: integer('reply_to_id').references((): AnySQLiteColumn => messagesTable.id, {
@@ -140,5 +164,27 @@ export const friendshipsTable = sqliteTable(
     (table) => [
         primaryKey({ columns: [table.senderId, table.receiverId] }),
         index('friendships_receiver_idx').on(table.receiverId),
+    ]
+);
+
+export const roomKeysTable = sqliteTable(
+    'room_keys',
+    {
+        roomId: text('room_id')
+            .notNull()
+            .references(() => roomsTable.id, { onDelete: 'cascade' }),
+        userId: text('user_id')
+            .notNull()
+            .references(() => usersTable.id, { onDelete: 'cascade' }),
+        encryptedKey: text('encrypted_key').notNull(),
+        senderPublicKey: text('sender_public_key').notNull(),
+        keyVersion: integer('key_version').default(1).notNull(),
+        createdAt: integer('created_at', { mode: 'timestamp_ms' })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        primaryKey({ columns: [table.roomId, table.userId] }),
+        index('room_keys_user_id_idx').on(table.userId),
     ]
 );

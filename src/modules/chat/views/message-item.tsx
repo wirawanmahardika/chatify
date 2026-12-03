@@ -2,6 +2,7 @@ import { Html } from '@elysiajs/html';
 import {
     ALLOWED_REACTIONS,
     type ChatMessage,
+    isE2ECiphertext,
     MESSAGE_EDIT_WINDOW_MS,
     type MessageType,
 } from '../model';
@@ -15,10 +16,12 @@ function getMessagePreview(
     if (deletedAt) return '🚫 Pesan telah dihapus';
     if (type === 'image') return '📷 Gambar';
     if (type === 'file') return `📎 ${attachmentName || content}`;
+    if (isE2ECiphertext(content)) return '🔒 Pesan terenkripsi';
     return content;
 }
 
 function renderMessageContent(
+    roomId: string,
     type: MessageType,
     content: string,
     attachmentUrl?: string | null,
@@ -65,6 +68,18 @@ function renderMessageContent(
                 </svg>
                 <span class="truncate max-w-52 underline">{attachmentName || content}</span>
             </a>
+        );
+    }
+
+    if (isE2ECiphertext(content)) {
+        return (
+            <span
+                class="whitespace-pre-wrap wrap-break-word"
+                data-e2e-cipher={content}
+                data-e2e-room={roomId}
+            >
+                🔒 Memuat pesan terenkripsi...
+            </span>
         );
     }
 
@@ -156,18 +171,28 @@ export const MessageItem = ({
                         >
                             <div class="font-semibold truncate">{message.replyTo.username}</div>
                             <div class="opacity-80 truncate">
-                                {message.replyTo.isDeleted
-                                    ? '🚫 Pesan telah dihapus'
-                                    : message.replyTo.type === 'image'
-                                      ? '📷 Gambar'
-                                      : message.replyTo.type === 'file'
-                                        ? `📎 ${message.replyTo.content}`
-                                        : message.replyTo.content}
+                                {message.replyTo.isDeleted ? (
+                                    '🚫 Pesan telah dihapus'
+                                ) : message.replyTo.type === 'image' ? (
+                                    '📷 Gambar'
+                                ) : message.replyTo.type === 'file' ? (
+                                    `📎 ${message.replyTo.content}`
+                                ) : isE2ECiphertext(message.replyTo.content) ? (
+                                    <span
+                                        data-e2e-cipher={message.replyTo.content}
+                                        data-e2e-room={message.roomId}
+                                    >
+                                        🔒 Pesan terenkripsi
+                                    </span>
+                                ) : (
+                                    message.replyTo.content
+                                )}
                             </div>
                         </button>
                     )}
 
                     {renderMessageContent(
+                        message.roomId,
                         message.type,
                         message.content,
                         message.attachmentUrl,
@@ -294,6 +319,7 @@ export const MessageItem = ({
 };
 
 export const EditMessageForm = ({ message }: { message: ChatMessage }) => {
+    const encrypted = isE2ECiphertext(message.content);
     return (
         <div
             id={`msg-${message.id}`}
@@ -305,15 +331,21 @@ export const EditMessageForm = ({ message }: { message: ChatMessage }) => {
                 hx-patch={`/message/${message.id}`}
                 hx-target={`#msg-${message.id}`}
                 hx-swap="outerHTML"
+                data-e2ee-edit-form="true"
+                data-e2e-room={message.roomId}
                 class="flex flex-col gap-2 w-full max-w-md bg-base-200 border border-primary/40 rounded-2xl p-3 shadow-sm"
             >
                 <input
                     type="text"
                     name="content"
-                    value={message.content}
+                    value={encrypted ? '' : message.content}
+                    placeholder={encrypted ? '🔒 Mendekripsi pesan...' : undefined}
+                    data-e2e-input-cipher={encrypted ? message.content : undefined}
+                    data-e2e-room={encrypted ? message.roomId : undefined}
                     maxlength="1000"
                     required
-                    autofocus
+                    disabled={encrypted ? true : undefined}
+                    autofocus={!encrypted ? true : undefined}
                     class="input input-sm bg-base-100 border-base-300 focus:border-primary w-full rounded-xl text-sm"
                 />
                 <div class="flex justify-end gap-1.5">
@@ -326,7 +358,12 @@ export const EditMessageForm = ({ message }: { message: ChatMessage }) => {
                     >
                         Batal
                     </button>
-                    <button type="submit" class="btn btn-primary btn-xs rounded-lg">
+                    <button
+                        type="submit"
+                        data-e2ee-edit-submit="true"
+                        disabled={encrypted ? true : undefined}
+                        class="btn btn-primary btn-xs rounded-lg"
+                    >
                         Simpan
                     </button>
                 </div>

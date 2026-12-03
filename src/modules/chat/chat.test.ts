@@ -408,4 +408,218 @@ describe('Chat Module', () => {
             expect(txtDownload.headers.get('Content-Disposition')).toContain('attachment');
         });
     });
+
+    describe('End-to-End Encryption (E2EE)', () => {
+        it('mengelola kunci identitas, distribusi kunci ruang, anti-IDOR, dan merender ciphertext dengan aman', async () => {
+            const alice = await authService.register({
+                username: 'e2e_alice',
+                password: 'password123',
+            });
+            const bob = await authService.register({
+                username: 'e2e_bob',
+                password: 'password123',
+            });
+            await authService.register({ username: 'e2e_eve', password: 'password123' });
+
+            await contactService.addFriendship(alice.id, bob.id);
+            await contactService.updateStatusFriendship(bob.id, alice.id, 'accepted');
+            const roomId = await chatService.getOrCreateDirectRoom(alice.id, bob.id);
+
+            const app = createApp();
+            const login = async (username: string) => {
+                const res = await app.handle(
+                    new Request('http://localhost/auth/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username, password: 'password123' }),
+                    })
+                );
+                return res.headers.get('set-cookie')!;
+            };
+
+            const cookieAlice = await login('e2e_alice');
+            const cookieBob = await login('e2e_bob');
+            const cookieEve = await login('e2e_eve');
+
+            // Generate real ECDH P-256 keys using Web Crypto in Bun
+            const aliceKp = await crypto.subtle.generateKey(
+                { name: 'ECDH', namedCurve: 'P-256' },
+                true,
+                ['deriveKey']
+            );
+            const bobKp = await crypto.subtle.generateKey(
+                { name: 'ECDH', namedCurve: 'P-256' },
+                true,
+                ['deriveKey']
+            );
+            const alicePubStr = JSON.stringify(
+                await crypto.subtle.exportKey('jwk', aliceKp.publicKey)
+            );
+            const bobPubStr = JSON.stringify(await crypto.subtle.exportKey('jwk', bobKp.publicKey));
+
+            const saveAliceRes = await app.handle(
+                new Request('http://localhost/e2ee/keys', {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ publicKey: alicePubStr }),
+                })
+            );
+            expect(saveAliceRes.status).toBe(200);
+
+            const saveBobRes = await app.handle(
+                new Request('http://localhost/e2ee/keys', {
+                    method: 'POST',
+                    headers: { Cookie: cookieBob, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ publicKey: bobPubStr }),
+                })
+            );
+            expect(saveBobRes.status).toBe(200);
+
+            // Eve (non-member) ditolak mengakses kunci ruang
+            const eveBundleRes = await app.handle(
+                new Request(`http://localhost/e2ee/room/${roomId}`, {
+                    headers: { Cookie: cookieEve },
+                })
+            );
+            expect(eveBundleRes.status).toBe(403);
+
+            // Alice mendistribusikan kunci ruang untuk Alice & Bob
+            const distRes = await app.handle(
+                new Request(`http://localhost/e2ee/room/${roomId}/keys`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        keys: [
+                            {
+                                userId: alice.id,
+                                encryptedKey: 'ivAlice:cipherAliceKey123',
+                                senderPublicKey: alicePubStr,
+                                keyVersion: 1,
+                            },
+                            {
+                                userId: bob.id,
+                                encryptedKey: 'ivBob:cipherBobKey123456',
+                                senderPublicKey: alicePubStr,
+                                keyVersion: 1,
+                            },
+                        ],
+                    }),
+                })
+            );
+            expect(distRes.status).toBe(200);
+
+            const bobBundleRes = await app.handle(
+                new Request(`http://localhost/e2ee/room/${roomId}`, {
+                    headers: { Cookie: cookieBob },
+                })
+            );
+            expect(bobBundleRes.status).toBe(200);
+            const bobBundle = await bobBundleRes.json();
+            expect(bobBundle.myRoomKey?.encryptedKey).toBe('ivBob:cipherBobKey123456');
+
+            // Simpan pesan terenkripsi e2e:v1:...
+            const cipherEnvelope = 'e2e:v1:AAAAAAAAAAAAAAAA:BBBBBBBBBBBBBBBBBBBB';
+            const created = await chatService.createMessage({
+                roomId,
+                userId: alice.id,
+                content: cipherEnvelope,
+            });
+            expect(created.isEncrypted).toBe(true);
+
+            // HTML room merender atribut data-e2e-cipher untuk didekripsi di browser
+            const roomRes = await app.handle(
+                new Request(`http://localhost/room/${roomId}`, {
+                    headers: { Cookie: cookieBob },
+                })
+            );
+            expect(roomRes.status).toBe(200);
+            const html = await roomRes.text();
+            expect(html).toContain(`data-e2e-cipher="${cipherEnvelope}"`);
+            expect(html).toContain('🔒 E2EE');
+
+            // Simpan & ambil cadangan kunci terenkripsi (encryptedPrivateKey)
+            const backupEnvelope = JSON.stringify({
+                v: 1,
+                iter: 600000,
+                salt: 'c2FsdA==',
+                iv: 'aXY=',
+                cipher: 'Y2lwaGVy',
+            });
+            const saveBackupRes = await app.handle(
+                new Request('http://localhost/e2ee/keys', {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        publicKey: alicePubStr,
+                        encryptedPrivateKey: backupEnvelope,
+                    }),
+                })
+            );
+            expect(saveBackupRes.status).toBe(200);
+
+            const meRes = await app.handle(
+                new Request('http://localhost/e2ee/me', {
+                    headers: { Cookie: cookieAlice },
+                })
+            );
+            expect(meRes.status).toBe(200);
+            expect((await meRes.json()).hasBackup).toBe(true);
+
+            const backupRes = await app.handle(
+                new Request('http://localhost/e2ee/backup', {
+                    headers: { Cookie: cookieAlice },
+                })
+            );
+            expect(backupRes.status).toBe(200);
+            expect((await backupRes.json()).encryptedPrivateKey).toBe(backupEnvelope);
+
+            // Halaman profil menampilkan status cadangan aktif
+            const profileRes = await app.handle(
+                new Request('http://localhost/profile', {
+                    headers: { Cookie: cookieAlice },
+                })
+            );
+            expect(profileRes.status).toBe(200);
+            expect(await profileRes.text()).toContain('Cadangan Aktif');
+
+            // Form edit pesan terenkripsi tidak membocorkan ciphertext ke value input
+            const editFormRes = await app.handle(
+                new Request(`http://localhost/message/${created.id}/edit`, {
+                    headers: { Cookie: cookieAlice },
+                })
+            );
+            expect(editFormRes.status).toBe(200);
+            const editFormHtml = await editFormRes.text();
+            expect(editFormHtml).toContain('data-e2ee-edit-form="true"');
+            expect(editFormHtml).toContain(`data-e2e-room="${roomId}"`);
+            expect(editFormHtml).toContain(`data-e2e-input-cipher="${cipherEnvelope}"`);
+            expect(editFormHtml).not.toContain(`value="${cipherEnvelope}"`);
+
+            // PATCH edit pesan dengan ciphertext baru (>1000 karakter) tetap diterima & terenkripsi
+            const updatedCipher = `e2e:v1:CCCCCCCCCCCCCCCC:${'D'.repeat(1200)}`;
+            const patchRes = await app.handle(
+                new Request(`http://localhost/message/${created.id}`, {
+                    method: 'PATCH',
+                    headers: {
+                        Cookie: cookieAlice,
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams({ content: updatedCipher }),
+                })
+            );
+            expect(patchRes.status).toBe(200);
+            const patchHtml = await patchRes.text();
+            expect(patchHtml).toContain(`data-e2e-cipher="${updatedCipher}"`);
+            expect(patchHtml).toContain('(diedit)');
+
+            const updatedMsg = await chatService.getChatMessageById(created.id);
+            expect(updatedMsg?.content).toBe(updatedCipher);
+            expect(updatedMsg?.editedAt).not.toBeNull();
+
+            // Asset JS E2EE tersaji dengan status 200
+            const jsRes = await app.handle(new Request('http://localhost/public/js/e2ee.js'));
+            expect(jsRes.status).toBe(200);
+            expect(jsRes.headers.get('Content-Type')).toContain('application/javascript');
+        });
+    });
 });

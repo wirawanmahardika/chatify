@@ -125,12 +125,13 @@ function isRoomMuted(roomId) {
 }
 
 function sendTypingState(roomId, isTyping) {
-    if (!roomId || !activeWsConnection) return;
+    const socket = activeWsConnection?.socket;
+    if (!roomId || !socket || socket.readyState !== WebSocket.OPEN) return;
     if (!isTyping && lastTypingRoomId !== roomId) return;
 
     lastTypingRoomId = isTyping ? roomId : null;
     try {
-        activeWsConnection.send(JSON.stringify({ type: 'typing', roomId, isTyping }));
+        socket.send(JSON.stringify({ type: 'typing', roomId, isTyping }));
     } catch {
         // Ignore if socket is closing
     }

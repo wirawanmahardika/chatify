@@ -233,6 +233,12 @@ export const ChatPanel = ({
                 </div>
 
                 <div class="flex items-center gap-1.5 shrink-0">
+                    <span
+                        class="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-success/10 text-success text-[11px] font-medium border border-success/20"
+                        title="Pesan dienkripsi End-to-End di perangkat Anda"
+                    >
+                        🔒 E2EE
+                    </span>
                     <button
                         type="button"
                         x-on:click="searchOpen = !searchOpen"

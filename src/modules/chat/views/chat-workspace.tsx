@@ -7,7 +7,7 @@ import {
 } from '../../../shared/components/navigation';
 import { Layout, type Scripts } from '../../../shared/views/layout';
 import type { User } from '../../auth/model';
-import type { RoomWithDetails } from '../model';
+import { isE2ECiphertext, type RoomWithDetails } from '../model';
 
 export const ChatPage = ({
     userRooms,
@@ -22,7 +22,10 @@ export const ChatPage = ({
         alpine: true,
         htmx: true,
         htmxWebSocket: true,
-        customScript: [{ src: '/public/js/chat-page.js', defer: true }],
+        customScript: [
+            { src: '/public/js/e2ee.js', defer: true },
+            { src: '/public/js/chat-page.js', defer: true },
+        ],
     };
 
     return (
@@ -239,12 +242,21 @@ export const ChatPage = ({
                                                     class="text-xs text-base-content/60 truncate mt-0.5"
                                                 >
                                                     {room.lastMessage?.sender === room.opponentId
-                                                        ? (room.opponentName || '') + ': '
+                                                        ? `${room.opponentName || ''}: `
                                                         : room.lastMessage?.content &&
                                                             room.type === 'direct'
                                                           ? 'Anda: '
                                                           : ''}
-                                                    {lastMsg}
+                                                    {lastMsg && isE2ECiphertext(lastMsg) ? (
+                                                        <span
+                                                            data-e2e-cipher={lastMsg}
+                                                            data-e2e-room={room.id}
+                                                        >
+                                                            🔒 Pesan terenkripsi
+                                                        </span>
+                                                    ) : (
+                                                        lastMsg
+                                                    )}
                                                 </p>
                                             </div>
                                         </button>
@@ -483,6 +495,53 @@ export const ChatPage = ({
                     <button type="submit">close</button>
                 </form>
             </dialog>
+
+            <div
+                x-data="{ restoreOpen: false }"
+                {...{
+                    'x-on:chatify:e2ee:needs-restore.window': 'restoreOpen = true',
+                    'x-on:chatify:e2ee:restored.window': 'restoreOpen = false',
+                }}
+                x-show="restoreOpen"
+                x-cloak
+                class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+            >
+                <div class="w-full max-w-md rounded-2xl bg-base-200 border border-base-300 p-6 shadow-2xl space-y-4">
+                    <div>
+                        <h3 class="font-bold text-base">Pulihkan Kunci Enkripsi (E2EE)</h3>
+                        <p class="text-xs text-base-content/70 mt-1">
+                            Kunci lokal tidak ditemukan di browser ini, namun Anda memiliki cadangan
+                            terenkripsi. Masukkan passphrase pemulihan untuk membuka pesan lama.
+                        </p>
+                    </div>
+                    <div id="chat-e2ee-restore-alert"></div>
+                    <form
+                        data-e2ee-restore-form
+                        data-alert-target="chat-e2ee-restore-alert"
+                        class="space-y-3"
+                    >
+                        <input
+                            type="password"
+                            name="passphrase"
+                            required
+                            placeholder="Masukkan passphrase pemulihan..."
+                            class="input input-bordered input-sm w-full rounded-xl bg-base-100"
+                        />
+                        <div class="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                x-on:click="restoreOpen = false"
+                                class="btn btn-ghost btn-sm rounded-xl"
+                            >
+                                Nanti Saja
+                            </button>
+                            <button type="submit" class="btn btn-primary btn-sm rounded-xl">
+                                Pulihkan Kunci
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
 
             <div id="toast-container" class="toast toast-end toast-top z-50"></div>
         </Layout>

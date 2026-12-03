@@ -33,9 +33,21 @@ export class AuthService {
                 id: userId,
                 friendCode: generateFriendCode(),
                 username: dto.username,
+                displayName: dto.displayName?.trim() || null,
+                bio: null,
+                email: null,
+                emailVerifiedAt: null,
                 passwordHash,
+                passwordChangedAt: null,
+                publicKey: null,
+                encryptedPrivateKey: null,
                 avatarUrl: null,
+                presenceStatus: 'online',
+                customStatus: null,
+                lastSeenAt: null,
+                deletedAt: null,
                 createdAt,
+                updatedAt: createdAt,
             };
 
             try {
@@ -57,14 +69,17 @@ export class AuthService {
         throw new AuthError('Gagal membuat kode pertemanan unik, silakan coba lagi');
     }
 
-    async login(dto: LoginBody): Promise<Session> {
+    async login(
+        dto: LoginBody,
+        meta?: { userAgent?: string | null; ipAddress?: string | null }
+    ): Promise<Session> {
         const foundUsers = await db
             .select()
             .from(usersTable)
             .where(eq(usersTable.username, dto.username));
         const user = foundUsers[0];
 
-        if (!user) {
+        if (!user || user.deletedAt) {
             throw new AuthError('Username atau kata sandi salah');
         }
 
@@ -74,12 +89,17 @@ export class AuthService {
             throw new AuthError('Username atau kata sandi salah');
         }
 
+        const now = new Date();
         const sessionId = randomBytes(32).toString('hex');
-        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
         const session: Session = {
             id: sessionId,
             userId: user.id,
+            userAgent: meta?.userAgent?.slice(0, 255) || null,
+            ipAddress: meta?.ipAddress || null,
+            lastActiveAt: now,
+            createdAt: now,
             expiresAt,
         };
 
@@ -98,7 +118,8 @@ export class AuthService {
             return null;
         }
 
-        if (session.expiresAt.getTime() < Date.now()) {
+        const now = Date.now();
+        if (session.expiresAt.getTime() < now) {
             await db.delete(sessionsTable).where(eq(sessionsTable.id, sessionId));
             return null;
         }
@@ -107,7 +128,29 @@ export class AuthService {
             .select()
             .from(usersTable)
             .where(eq(usersTable.id, session.userId));
-        return foundUsers[0] || null;
+        const user = foundUsers[0];
+
+        if (!user || user.deletedAt) {
+            await db.delete(sessionsTable).where(eq(sessionsTable.id, sessionId));
+            return null;
+        }
+
+        if (
+            user.passwordChangedAt &&
+            session.createdAt.getTime() < user.passwordChangedAt.getTime()
+        ) {
+            await db.delete(sessionsTable).where(eq(sessionsTable.id, sessionId));
+            return null;
+        }
+
+        if (now - session.lastActiveAt.getTime() > 60_000) {
+            await db
+                .update(sessionsTable)
+                .set({ lastActiveAt: new Date(now) })
+                .where(eq(sessionsTable.id, sessionId));
+        }
+
+        return user;
     }
 
     async logout(sessionId: string): Promise<void> {
