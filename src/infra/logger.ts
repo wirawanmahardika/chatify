@@ -1,5 +1,3 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { config } from '../config';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -40,25 +38,6 @@ function sanitizeContext(context?: LogContext): LogContext | undefined {
 }
 
 class Logger {
-    private readonly logDir = join(process.cwd(), 'logs');
-    private logDirReady = false;
-
-    private writeToFile(level: LogLevel, line: string): void {
-        if (config.NODE_ENV !== 'production') return;
-
-        try {
-            if (!this.logDirReady) {
-                mkdirSync(this.logDir, { recursive: true });
-                this.logDirReady = true;
-            }
-            const dateStr = new Date().toISOString().slice(0, 10);
-            const fileName = level === 'error' ? `error-${dateStr}.log` : `app-${dateStr}.log`;
-            appendFileSync(join(this.logDir, fileName), `${line}\n`, 'utf8');
-        } catch {
-            // Avoid throwing inside logger
-        }
-    }
-
     private log(level: LogLevel, message: string, context?: LogContext): void {
         if (level === 'debug' && config.NODE_ENV === 'production') {
             return;
@@ -83,8 +62,6 @@ class Logger {
         } else {
             console.log(serialized);
         }
-
-        this.writeToFile(level, serialized);
     }
 
     debug(message: string, context?: LogContext): void {

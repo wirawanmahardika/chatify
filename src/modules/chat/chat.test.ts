@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { createApp } from '../../app';
 import {
     db,
     friendshipsTable,
@@ -9,7 +10,6 @@ import {
     sessionsTable,
     usersTable,
 } from '../../infra/db';
-import { createApp } from '../../app';
 import { authService } from '../auth/service';
 import { contactService } from '../contacts/service';
 import {
@@ -19,7 +19,7 @@ import {
     sendMessageSchema,
     wsIncomingMessageSchema,
 } from './model';
-import { chatService, ChatServiceError } from './service';
+import { ChatServiceError, chatService } from './service';
 
 describe('Chat Module', () => {
     beforeEach(async () => {
@@ -76,8 +76,14 @@ describe('Chat Module', () => {
 
     describe('Room & Group Service', () => {
         it('mencegah DM saat pengguna saling memblokir dan membuka kembali setelah unblock', async () => {
-            const userA = await authService.register({ username: 'rani_1', password: 'password123' });
-            const userB = await authService.register({ username: 'doni_2', password: 'password123' });
+            const userA = await authService.register({
+                username: 'rani_1',
+                password: 'password123',
+            });
+            const userB = await authService.register({
+                username: 'doni_2',
+                password: 'password123',
+            });
 
             await contactService.addFriendship(userA.id, userB.id);
             await contactService.updateStatusFriendship(userB.id, userA.id, 'accepted');
@@ -98,18 +104,29 @@ describe('Chat Module', () => {
         });
 
         it('dapat membuat grup, mengelola anggota dengan otorisasi, dan menghitung unread count', async () => {
-            const owner = await authService.register({ username: 'owner_g', password: 'password123' });
-            const member = await authService.register({ username: 'member_g', password: 'password123' });
-            const extra = await authService.register({ username: 'extra_g', password: 'password123' });
+            const owner = await authService.register({
+                username: 'owner_g',
+                password: 'password123',
+            });
+            const member = await authService.register({
+                username: 'member_g',
+                password: 'password123',
+            });
+            const extra = await authService.register({
+                username: 'extra_g',
+                password: 'password123',
+            });
 
-            const groupId = await chatService.createGroupRoom(owner.id, 'Grup Belajar', [member.id]);
+            const groupId = await chatService.createGroupRoom(owner.id, 'Grup Belajar', [
+                member.id,
+            ]);
             const details = await chatService.getGroupDetails(groupId, owner.id);
             expect(details.room.name).toBe('Grup Belajar');
             expect(details.members).toHaveLength(2);
 
-            await expect(
-                chatService.addGroupMember(groupId, member.id, extra.id)
-            ).rejects.toThrow(ChatServiceError);
+            await expect(chatService.addGroupMember(groupId, member.id, extra.id)).rejects.toThrow(
+                ChatServiceError
+            );
 
             await chatService.addGroupMember(groupId, owner.id, extra.id);
             expect((await chatService.getGroupDetails(groupId, owner.id)).members).toHaveLength(3);
@@ -134,8 +151,14 @@ describe('Chat Module', () => {
 
     describe('Anti-IDOR Security Regression', () => {
         it('menolak user yang bukan anggota room saat mengakses GET /room/:roomId dan GET /messages/:roomId', async () => {
-            const userA = await authService.register({ username: 'alice_1', password: 'password123' });
-            const userB = await authService.register({ username: 'bob_1', password: 'password123' });
+            const userA = await authService.register({
+                username: 'alice_1',
+                password: 'password123',
+            });
+            const userB = await authService.register({
+                username: 'bob_1',
+                password: 'password123',
+            });
             await authService.register({ username: 'eve_1', password: 'password123' });
 
             const roomId = await chatService.getOrCreateDirectRoom(userA.id, userB.id);
@@ -232,8 +255,14 @@ describe('Chat Module', () => {
             expect(reactionBodySchema.safeParse({ emoji: '💀' }).success).toBe(false);
             expect(editMessageBodySchema.safeParse({ content: '   ' }).success).toBe(false);
 
-            const userA = await authService.register({ username: 'feat_a', password: 'password123' });
-            const userB = await authService.register({ username: 'feat_b', password: 'password123' });
+            const userA = await authService.register({
+                username: 'feat_a',
+                password: 'password123',
+            });
+            const userB = await authService.register({
+                username: 'feat_b',
+                password: 'password123',
+            });
             await authService.register({ username: 'feat_eve', password: 'password123' });
 
             const roomId = await chatService.getOrCreateDirectRoom(userA.id, userB.id);

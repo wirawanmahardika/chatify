@@ -9,17 +9,17 @@ import {
     usersTable,
 } from '../../../infra/db';
 import { storage } from '../../../infra/storage';
+import { contactService } from '../../contacts/service';
 import { ChatServiceError } from '../errors';
 import {
-    MESSAGE_EDIT_WINDOW_MS,
     type ChatMessage,
+    MESSAGE_EDIT_WINDOW_MS,
     type Message,
     type MessageType,
     type MessageWithUser,
     type ReactionEmoji,
     type ReactionSummary,
 } from '../model';
-import { contactService } from '../../contacts/service';
 import { roomService } from './room.service';
 
 const replyMessages = alias(messagesTable, 'reply_messages');
@@ -64,7 +64,9 @@ export class MessageService {
         const [msg] = await db
             .select({ roomId: messagesTable.roomId })
             .from(messagesTable)
-            .where(and(eq(messagesTable.attachmentUrl, attachmentUrl), isNull(messagesTable.deletedAt)))
+            .where(
+                and(eq(messagesTable.attachmentUrl, attachmentUrl), isNull(messagesTable.deletedAt))
+            )
             .limit(1);
 
         if (!msg) return false;
@@ -123,7 +125,9 @@ export class MessageService {
     }
 
     async getChatMessageById(messageId: number): Promise<ChatMessage | null> {
-        const rows = await this.selectChatMessages().where(eq(messagesTable.id, messageId)).limit(1);
+        const rows = await this.selectChatMessages()
+            .where(eq(messagesTable.id, messageId))
+            .limit(1);
         const [message] = await this.hydrate(rows);
         return message ?? null;
     }

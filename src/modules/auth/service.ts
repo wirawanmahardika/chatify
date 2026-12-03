@@ -1,9 +1,9 @@
-import { randomBytes } from 'crypto';
+import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { db, usersTable, sessionsTable } from '../../infra/db';
-import { generateFriendCode, generateUserId } from '../../shared/idGenerator';
+import { db, sessionsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
-import type { RegisterBody, LoginBody, User, Session } from './model';
+import { generateFriendCode, generateUserId } from '../../shared/idGenerator';
+import type { LoginBody, RegisterBody, Session, User } from './model';
 
 export class AuthError extends Error {
     constructor(message: string) {

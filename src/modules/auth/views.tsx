@@ -1,1 +1,1 @@
-export { LoginPage, RegisterView, AuthResponseError } from './views/auth-pages';
+export { AuthResponseError, LoginPage, RegisterView } from './views/auth-pages';

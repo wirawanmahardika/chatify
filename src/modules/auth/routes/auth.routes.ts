@@ -2,9 +2,9 @@ import { Elysia } from 'elysia';
 import { config } from '../../../config';
 import { logger } from '../../../infra/logger';
 import { authRateLimiter, getClientIp } from '../../../infra/rateLimit';
-import { authService, AuthError } from '../service';
 import { loginBodySchema, registerBodySchema } from '../model';
-import { LoginPage, RegisterView, AuthResponseError } from '../views';
+import { AuthError, authService } from '../service';
+import { AuthResponseError, LoginPage, RegisterView } from '../views';
 
 export const authRoutes = new Elysia({ prefix: '/auth' })
     .get('/login', () => LoginPage())

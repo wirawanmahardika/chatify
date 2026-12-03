@@ -1,10 +1,10 @@
 import {
-    sqliteTable,
-    text,
+    type AnySQLiteColumn,
+    index,
     integer,
     primaryKey,
-    index,
-    type AnySQLiteColumn,
+    sqliteTable,
+    text,
 } from 'drizzle-orm/sqlite-core';
 
 export const usersTable = sqliteTable('users', {

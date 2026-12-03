@@ -1,4 +1,5 @@
 import { Html } from '@elysiajs/html';
+import type { Children } from '@kitajs/html';
 
 interface CustomScriptType {
     src: string;
@@ -16,7 +17,7 @@ interface LayoutArgs {
     title: string;
     script?: Scripts;
     class?: string;
-    children: any;
+    children?: Children;
 }
 
 const themeBootstrapScript = `

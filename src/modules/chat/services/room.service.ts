@@ -1,15 +1,9 @@
-import { and, count, desc, eq, gt, inArray, isNull, max, ne } from 'drizzle-orm';
-import {
-    db,
-    messagesTable,
-    roomMembersTable,
-    roomsTable,
-    usersTable,
-} from '../../../infra/db';
+import { and, count, eq, gt, inArray, isNull, max, ne } from 'drizzle-orm';
+import { db, messagesTable, roomMembersTable, roomsTable, usersTable } from '../../../infra/db';
 import { logger } from '../../../infra/logger';
+import { contactService } from '../../contacts/service';
 import { ChatServiceError } from '../errors';
 import type { RoomWithDetails } from '../model';
-import { contactService } from '../../contacts/service';
 
 export interface MemberReadState {
     userId: string;
@@ -208,11 +202,7 @@ export class RoomService {
         });
     }
 
-    async removeGroupMember(
-        roomId: string,
-        actorId: string,
-        targetUserId: string
-    ): Promise<void> {
+    async removeGroupMember(roomId: string, actorId: string, targetUserId: string): Promise<void> {
         const details = await this.getGroupDetails(roomId, actorId);
         const target = details.members.find((m) => m.userId === targetUserId);
         if (!target) {

@@ -1,12 +1,8 @@
 import type { User } from '../auth/model';
 import type { ChatMessage } from './model';
-import { computeReadUpTo, roomService, type MemberReadState } from './services/room.service';
 import { messageService } from './services/message.service';
-import {
-    ChatPartial,
-    MessageUpdateOobPartial,
-    ReadReceiptOobPartial,
-} from './views';
+import { computeReadUpTo, type MemberReadState, roomService } from './services/room.service';
+import { ChatPartial, MessageUpdateOobPartial, ReadReceiptOobPartial } from './views';
 
 export interface WSClientState {
     ws: { send: (data: string) => unknown };

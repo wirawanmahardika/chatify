@@ -1,2 +1,2 @@
-export { ContactsPage, ContactList, SearchUserResults } from './views/contacts-page';
+export { ContactList, ContactsPage, SearchUserResults } from './views/contacts-page';
 export { InvitePage } from './views/invite-page';

@@ -33,10 +33,7 @@ export class ProfileService {
 
     async updateLastSeen(userId: string): Promise<Date> {
         const now = new Date();
-        await db
-            .update(usersTable)
-            .set({ lastSeenAt: now })
-            .where(eq(usersTable.id, userId));
+        await db.update(usersTable).set({ lastSeenAt: now }).where(eq(usersTable.id, userId));
         return now;
     }
 

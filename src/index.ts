@@ -1,6 +1,6 @@
+import { createApp } from './app';
 import { config } from './config';
 import { logger } from './infra/logger';
-import { createApp } from './app';
 
 const app = createApp().listen(config.PORT);
 

@@ -34,7 +34,10 @@ export function generateFriendCode(): string {
  * menjadi format kanonis XXXX-XXXX, atau null jika tidak valid.
  */
 export function normalizeFriendCode(input: string): string | null {
-    const cleaned = input.trim().toUpperCase().replace(/[\s-]+/g, '');
+    const cleaned = input
+        .trim()
+        .toUpperCase()
+        .replace(/[\s-]+/g, '');
     if (!FRIEND_CODE_REGEX.test(cleaned)) {
         return null;
     }

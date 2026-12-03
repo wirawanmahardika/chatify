@@ -5,7 +5,10 @@ export function ThemeToggleButton({ class: className = '' }: { class?: string })
         <button
             type="button"
             x-data="{ isDark: document.documentElement.getAttribute('data-theme') !== 'chatify-light' }"
-            {...{ 'x-on:chatify:theme-changed.window': "isDark = $event.detail.theme === 'chatify-dark'" }}
+            {...{
+                'x-on:chatify:theme-changed.window':
+                    "isDark = $event.detail.theme === 'chatify-dark'",
+            }}
             x-on:click="window.toggleChatifyTheme()"
             x-bind:title="isDark ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'"
             aria-label="Ganti tema tampilan"
@@ -194,7 +197,9 @@ export function MobileNavigation({ hideWhen = '' }: { hideWhen?: string }) {
             <button
                 type="button"
                 x-on:click="window.location.href = '/'"
-                x-bind:class={"currentPath === '/' ? 'dock-active text-primary' : 'text-base-content/60'"}
+                x-bind:class={
+                    "currentPath === '/' ? 'dock-active text-primary' : 'text-base-content/60'"
+                }
             >
                 <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -216,7 +221,9 @@ export function MobileNavigation({ hideWhen = '' }: { hideWhen?: string }) {
             <button
                 type="button"
                 x-on:click="window.location.href = '/contact'"
-                x-bind:class={"currentPath.startsWith('/contact') ? 'dock-active text-primary' : 'text-base-content/60'"}
+                x-bind:class={
+                    "currentPath.startsWith('/contact') ? 'dock-active text-primary' : 'text-base-content/60'"
+                }
             >
                 <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -238,7 +245,9 @@ export function MobileNavigation({ hideWhen = '' }: { hideWhen?: string }) {
             <button
                 type="button"
                 x-on:click="window.location.href = '/profile'"
-                x-bind:class={"currentPath.startsWith('/profile') ? 'dock-active text-primary' : 'text-base-content/60'"}
+                x-bind:class={
+                    "currentPath.startsWith('/profile') ? 'dock-active text-primary' : 'text-base-content/60'"
+                }
             >
                 <svg
                     xmlns="http://www.w3.org/2000/svg"

@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { createApp } from '../../app';
 import { db, sessionsTable, usersTable } from '../../infra/db';
 import { RateLimiter } from '../../infra/rateLimit';
 import { normalizeFriendCode } from '../../shared/idGenerator';
-import { createApp } from '../../app';
 import { loginBodySchema, registerBodySchema } from './model';
-import { authService, AuthError } from './service';
+import { AuthError, authService } from './service';
 
 describe('Auth Module', () => {
     beforeEach(async () => {

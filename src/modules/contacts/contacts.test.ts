@@ -1,11 +1,6 @@
-import { describe, it, expect, beforeEach } from 'bun:test';
-import {
-    db,
-    friendshipsTable,
-    sessionsTable,
-    usersTable,
-} from '../../infra/db';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { createApp } from '../../app';
+import { db, friendshipsTable, sessionsTable, usersTable } from '../../infra/db';
 import { authService } from '../auth/service';
 import { addFriendshipBodySchema } from './model';
 import { ContactError, contactService } from './service';

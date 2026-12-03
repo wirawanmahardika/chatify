@@ -1,13 +1,13 @@
 import { Html } from '@elysiajs/html';
-import type { RequestFriendship, UserSearchResult } from '../model';
-import { Layout, type Scripts } from '../../../shared/views/layout';
-import type { User } from '../../auth/model';
 import { UserAvatar } from '../../../shared/components/avatar';
 import {
     DesktopNavigation,
     MobileNavigation,
     ThemeToggleButton,
 } from '../../../shared/components/navigation';
+import { Layout, type Scripts } from '../../../shared/views/layout';
+import type { User } from '../../auth/model';
+import type { RequestFriendship, UserSearchResult } from '../model';
 
 export const ContactsPage = ({
     contacts,
@@ -517,7 +517,8 @@ export const ContactsPage = ({
                         class="max-h-56 overflow-y-auto space-y-2 custom-scrollbar"
                     >
                         <p class="text-xs text-base-content/50">
-                            Ketik minimal 3 karakter username atau Kode Pertemanan (contoh: K7M9-P4X2).
+                            Ketik minimal 3 karakter username atau Kode Pertemanan (contoh:
+                            K7M9-P4X2).
                         </p>
                     </div>
 
@@ -557,7 +558,7 @@ export const ContactsPage = ({
                     </div>
                 </div>
                 <form method="dialog" class="modal-backdrop">
-                    <button>close</button>
+                    <button type="submit">close</button>
                 </form>
             </dialog>
         </Layout>

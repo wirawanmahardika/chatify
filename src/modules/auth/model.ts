@@ -30,7 +30,10 @@ export const registerBodySchema = z.object({
         .min(3, 'Username minimal 3 karakter')
         .max(30, 'Username maksimal 30 karakter')
         .regex(/^[a-zA-Z0-9_]+$/, 'Username hanya boleh berisi huruf, angka, dan garis bawah'),
-    password: z.string().min(6, 'Kata sandi minimal 6 karakter').max(128, 'Kata sandi terlalu panjang'),
+    password: z
+        .string()
+        .min(6, 'Kata sandi minimal 6 karakter')
+        .max(128, 'Kata sandi terlalu panjang'),
 });
 
 export type RegisterBody = z.infer<typeof registerBodySchema>;

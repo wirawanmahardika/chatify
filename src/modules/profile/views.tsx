@@ -1,12 +1,12 @@
 import { Html } from '@elysiajs/html';
-import type { User } from '../auth/model';
-import { Layout, type Scripts } from '../../shared/views/layout';
 import { UserAvatar } from '../../shared/components/avatar';
 import {
     DesktopNavigation,
     MobileNavigation,
     ThemeToggleButton,
 } from '../../shared/components/navigation';
+import { Layout, type Scripts } from '../../shared/views/layout';
+import type { User } from '../auth/model';
 
 export function ProfilePage({ user }: { user: User }) {
     const scripts: Scripts = {
@@ -160,7 +160,9 @@ export function ProfilePage({ user }: { user: User }) {
                                                     d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z"
                                                 />
                                             </svg>
-                                            <span>{user.avatarUrl ? 'Ganti Foto' : 'Unggah Foto'}</span>
+                                            <span>
+                                                {user.avatarUrl ? 'Ganti Foto' : 'Unggah Foto'}
+                                            </span>
                                         </label>
                                     </form>
 

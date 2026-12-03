@@ -3,20 +3,11 @@ import { logger } from '../../../infra/logger';
 import { sessionPlugin } from '../../auth/session';
 import { contactService } from '../../contacts/service';
 import { ChatServiceError } from '../errors';
-import {
-    directRoomBodySchema,
-    roomParamsSchema,
-    searchMessagesQuerySchema,
-} from '../model';
+import { directRoomBodySchema, roomParamsSchema, searchMessagesQuerySchema } from '../model';
 import { broadcastReadReceipts, getOnlineUserIds } from '../presence';
 import { messageService } from '../services/message.service';
 import { roomService } from '../services/room.service';
-import {
-    ChatPage,
-    ChatPanel,
-    MessageSearchResults,
-    MuteButtonPartial,
-} from '../views';
+import { ChatPage, ChatPanel, MessageSearchResults, MuteButtonPartial } from '../views';
 
 export const roomRoutes = new Elysia()
     .use(sessionPlugin)

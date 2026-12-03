@@ -17,7 +17,7 @@ const ALLOWED_AVATAR_MIME: Record<string, string> = {
 };
 
 async function removeOldAvatarFile(avatarUrl?: string | null) {
-    if (!avatarUrl || !avatarUrl.startsWith('/avatars/')) return;
+    if (!avatarUrl?.startsWith('/avatars/')) return;
     const oldFilename = basename(avatarUrl);
     if (!oldFilename) return;
     await storage.remove(`avatars/${oldFilename}`);

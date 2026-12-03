@@ -1,15 +1,15 @@
-import { Elysia } from 'elysia';
 import { html } from '@elysiajs/html';
+import alpineJs from 'alpinejs/dist/cdn.min.js' with { type: 'file' };
+import { Elysia } from 'elysia';
+import hxWsJs from 'htmx.org/dist/ext/hx-ws.min.js' with { type: 'file' };
+import htmxJs from 'htmx.org/dist/htmx.min.js' with { type: 'file' };
+import chatPageJs from '../public/js/chat-page.js' with { type: 'file' };
+import styleCss from '../public/style.css' with { type: 'file' };
 import { config } from './config';
 import authModule from './modules/auth';
-import profileModule from './modules/profile';
-import contactsModule from './modules/contacts';
 import chatModule from './modules/chat';
-import styleCss from '../public/style.css' with { type: 'file' };
-import chatPageJs from '../public/js/chat-page.js' with { type: 'file' };
-import htmxJs from 'htmx.org/dist/htmx.min.js' with { type: 'file' };
-import hxWsJs from 'htmx.org/dist/ext/hx-ws.min.js' with { type: 'file' };
-import alpineJs from 'alpinejs/dist/cdn.min.js' with { type: 'file' };
+import contactsModule from './modules/contacts';
+import profileModule from './modules/profile';
 
 function serveEmbeddedAsset(filePath: string, contentType: string) {
     return new Response(Bun.file(filePath), {
@@ -46,9 +46,7 @@ export function createApp() {
             set.headers['Content-Security-Policy'] = CSP_HEADER;
         })
         .use(html())
-        .get('/public/style.css', () =>
-            serveEmbeddedAsset(styleCss, 'text/css; charset=utf-8')
-        )
+        .get('/public/style.css', () => serveEmbeddedAsset(styleCss, 'text/css; charset=utf-8'))
         .get('/public/js/chat-page.js', () =>
             serveEmbeddedAsset(chatPageJs, 'application/javascript; charset=utf-8')
         )

@@ -16,7 +16,8 @@ const VARIANT_CLASSES: Record<AvatarVariant, string> = {
     accent: 'bg-accent/15 text-accent',
     error: 'bg-error/15 text-error',
     neutral: 'bg-base-300 text-base-content',
-    gradient: 'bg-gradient-to-br from-primary to-accent text-primary-content shadow-md shadow-primary/20',
+    gradient:
+        'bg-gradient-to-br from-primary to-accent text-primary-content shadow-md shadow-primary/20',
 };
 
 export function UserAvatar({

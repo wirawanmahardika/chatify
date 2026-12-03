@@ -1,14 +1,9 @@
 import { Html } from '@elysiajs/html';
-import { Layout } from '../../../shared/views/layout';
+import type { Children } from '@kitajs/html';
 import { ThemeToggleButton } from '../../../shared/components/navigation';
+import { Layout } from '../../../shared/views/layout';
 
-function AuthShell({
-    title,
-    children,
-}: {
-    title: string;
-    children: any;
-}) {
+function AuthShell({ title, children }: { title: string; children?: Children }) {
     return (
         <Layout
             title={title}
@@ -146,10 +141,7 @@ export const LoginPage = () => {
 
                 <div class="text-center text-xs">
                     <span class="text-base-content/60">Belum punya akun? </span>
-                    <a
-                        href="/auth/register"
-                        class="text-primary font-semibold hover:underline"
-                    >
+                    <a href="/auth/register" class="text-primary font-semibold hover:underline">
                         Daftar sekarang
                     </a>
                 </div>
@@ -260,10 +252,7 @@ export const RegisterView = () => {
 
                 <div class="text-center text-xs">
                     <span class="text-base-content/60">Sudah punya akun? </span>
-                    <a
-                        href="/auth/login"
-                        class="text-primary font-semibold hover:underline"
-                    >
+                    <a href="/auth/login" class="text-primary font-semibold hover:underline">
                         Masuk di sini
                     </a>
                 </div>

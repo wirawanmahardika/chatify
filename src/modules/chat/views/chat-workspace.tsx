@@ -1,13 +1,13 @@
 import { Html } from '@elysiajs/html';
-import type { RoomWithDetails } from '../model';
-import { Layout, type Scripts } from '../../../shared/views/layout';
-import type { User } from '../../auth/model';
 import { UserAvatar } from '../../../shared/components/avatar';
 import {
     DesktopNavigation,
     MobileNavigation,
     ThemeToggleButton,
 } from '../../../shared/components/navigation';
+import { Layout, type Scripts } from '../../../shared/views/layout';
+import type { User } from '../../auth/model';
+import type { RoomWithDetails } from '../model';
 
 export const ChatPage = ({
     userRooms,
@@ -195,7 +195,11 @@ export const ChatPage = ({
                                             <div class="relative shrink-0">
                                                 <UserAvatar
                                                     username={title}
-                                                    avatarUrl={room.type === 'direct' ? room.opponentAvatarUrl : null}
+                                                    avatarUrl={
+                                                        room.type === 'direct'
+                                                            ? room.opponentAvatarUrl
+                                                            : null
+                                                    }
                                                     size="md"
                                                     variant="neutral"
                                                 />
@@ -356,7 +360,12 @@ export const ChatPage = ({
                     <div class="flex items-center justify-between mb-4">
                         <h3 class="font-bold text-base">Mulai Obrolan Langsung</h3>
                         <form method="dialog">
-                            <button class="btn btn-ghost btn-xs btn-square rounded-lg">✕</button>
+                            <button
+                                type="submit"
+                                class="btn btn-ghost btn-xs btn-square rounded-lg"
+                            >
+                                ✕
+                            </button>
                         </form>
                     </div>
                     <div class="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pr-1">
@@ -381,10 +390,7 @@ export const ChatPage = ({
                                             {u.username}
                                         </span>
                                     </div>
-                                    <button
-                                        type="submit"
-                                        class="btn btn-primary btn-xs rounded-lg"
-                                    >
+                                    <button type="submit" class="btn btn-primary btn-xs rounded-lg">
                                         Kirim Pesan
                                     </button>
                                 </form>
@@ -393,12 +399,14 @@ export const ChatPage = ({
                     </div>
                     <div class="modal-action mt-4">
                         <form method="dialog">
-                            <button class="btn btn-ghost btn-sm rounded-xl">Batal</button>
+                            <button type="submit" class="btn btn-ghost btn-sm rounded-xl">
+                                Batal
+                            </button>
                         </form>
                     </div>
                 </div>
                 <form method="dialog" class="modal-backdrop">
-                    <button>close</button>
+                    <button type="submit">close</button>
                 </form>
             </dialog>
 
@@ -472,7 +480,7 @@ export const ChatPage = ({
                     </form>
                 </div>
                 <form method="dialog" class="modal-backdrop">
-                    <button>close</button>
+                    <button type="submit">close</button>
                 </form>
             </dialog>
 

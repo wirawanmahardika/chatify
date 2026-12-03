@@ -316,10 +316,7 @@ export class ContactService {
             })
             .from(friendshipsTable)
             .where(
-                and(
-                    eq(friendshipsTable.status, 'blocked'),
-                    eq(friendshipsTable.blockedBy, userId)
-                )
+                and(eq(friendshipsTable.status, 'blocked'), eq(friendshipsTable.blockedBy, userId))
             );
 
         if (rows.length === 0) return [];

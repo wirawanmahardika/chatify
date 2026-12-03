@@ -1,7 +1,7 @@
 import { Html } from '@elysiajs/html';
+import { UserAvatar } from '../../../shared/components/avatar';
 import type { ChatMessage, RoomType } from '../model';
 import type { MessageSearchResult } from '../services/message.service';
-import { UserAvatar } from '../../../shared/components/avatar';
 import { Chats } from './message-item';
 
 export const TypingPartial = (roomId: string, username: string, isTyping: boolean) => {
@@ -12,11 +12,7 @@ export const TypingPartial = (roomId: string, username: string, isTyping: boolea
     );
 };
 
-export const PresencePartial = (
-    userId: string,
-    isOnline: boolean,
-    lastSeenAt?: Date | null
-) => {
+export const PresencePartial = (userId: string, isOnline: boolean, lastSeenAt?: Date | null) => {
     return (
         <>
             <span

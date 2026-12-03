@@ -59,10 +59,7 @@ export const storage = {
         await Bun.write(localPath, file);
     },
 
-    async getResponse(
-        key: string,
-        options?: { cacheControl?: string }
-    ): Promise<Response | null> {
+    async getResponse(key: string, options?: { cacheControl?: string }): Promise<Response | null> {
         if (s3Client) {
             const s3File = s3Client.file(key);
             if (!(await s3File.exists())) {

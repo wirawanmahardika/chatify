@@ -214,11 +214,7 @@ export const messageRoutes = new Elysia()
                 return '';
             }
             try {
-                const updated = await messageService.toggleReaction(
-                    messageId,
-                    user.id,
-                    body.emoji
-                );
+                const updated = await messageService.toggleReaction(messageId, user.id, body.emoji);
                 await broadcastMessageUpdated(updated, user.id);
 
                 const ctx = await getViewerMessageContext(

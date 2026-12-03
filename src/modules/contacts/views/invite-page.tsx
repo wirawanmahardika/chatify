@@ -1,8 +1,8 @@
 import { Html } from '@elysiajs/html';
-import type { UserSearchResult } from '../model';
+import { UserAvatar } from '../../../shared/components/avatar';
 import { Layout } from '../../../shared/views/layout';
 import type { User } from '../../auth/model';
-import { UserAvatar } from '../../../shared/components/avatar';
+import type { UserSearchResult } from '../model';
 
 export function InvitePage({
     user,

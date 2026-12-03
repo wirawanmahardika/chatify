@@ -5,11 +5,7 @@ import { uploadRateLimiter } from '../../../infra/rateLimit';
 import { storage } from '../../../infra/storage';
 import { ModalAlert } from '../../../shared/components/modal-alert';
 import { sessionPlugin } from '../../auth/session';
-import {
-    roomParamsSchema,
-    uploadFilenameParamsSchema,
-    type MessageType,
-} from '../model';
+import { type MessageType, roomParamsSchema, uploadFilenameParamsSchema } from '../model';
 import { broadcastNewMessage } from '../presence';
 import { messageService } from '../services/message.service';
 

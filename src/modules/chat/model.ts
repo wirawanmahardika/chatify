@@ -152,9 +152,7 @@ export const roomParamsSchema = z.object({
 });
 
 export const uploadFilenameParamsSchema = z.object({
-    filename: z
-        .string()
-        .regex(/^[a-f0-9-]+\.[a-z0-9]+$/i, 'Nama file tidak valid'),
+    filename: z.string().regex(/^[a-f0-9-]+\.[a-z0-9]+$/i, 'Nama file tidak valid'),
 });
 
 export const messagesQuerySchema = z.object({

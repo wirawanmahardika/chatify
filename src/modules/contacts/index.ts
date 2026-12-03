@@ -3,7 +3,6 @@ import { logger } from '../../infra/logger';
 import { ModalAlert } from '../../shared/components/modal-alert';
 import { normalizeFriendCode } from '../../shared/idGenerator';
 import { sessionPlugin } from '../auth/session';
-import { ContactError, contactService } from './service';
 import {
     addFriendshipBodySchema,
     blockUserBodySchema,
@@ -12,12 +11,8 @@ import {
     updateStatusFriendshipSchema,
     userIdParamsSchema,
 } from './model';
-import {
-    ContactList,
-    ContactsPage,
-    InvitePage,
-    SearchUserResults,
-} from './views';
+import { ContactError, contactService } from './service';
+import { ContactList, ContactsPage, InvitePage, SearchUserResults } from './views';
 
 export const contactsModule = new Elysia()
     .use(sessionPlugin)
@@ -66,7 +61,11 @@ export const contactsModule = new Elysia()
                 if (error instanceof ContactError) {
                     return SearchUserResults({ results: [], hint: error.message });
                 }
-                logger.error('Gagal mencari pengguna', { module: 'contacts', userId: user.id, error });
+                logger.error('Gagal mencari pengguna', {
+                    module: 'contacts',
+                    userId: user.id,
+                    error,
+                });
                 return SearchUserResults({
                     results: [],
                     hint: 'Terjadi kesalahan saat mencari pengguna',

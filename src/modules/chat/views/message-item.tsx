@@ -1,8 +1,8 @@
 import { Html } from '@elysiajs/html';
 import {
     ALLOWED_REACTIONS,
-    MESSAGE_EDIT_WINDOW_MS,
     type ChatMessage,
+    MESSAGE_EDIT_WINDOW_MS,
     type MessageType,
 } from '../model';
 
@@ -134,7 +134,9 @@ export const MessageItem = ({
                 {isSelf ? 'Anda' : message.username}
             </span>
 
-            <div class={`flex items-center gap-1.5 max-w-full ${isSelf ? 'flex-row-reverse' : 'flex-row'}`}>
+            <div
+                class={`flex items-center gap-1.5 max-w-full ${isSelf ? 'flex-row-reverse' : 'flex-row'}`}
+            >
                 <div
                     class={`max-w-[80vw] sm:max-w-md px-3.5 py-2.5 text-sm leading-relaxed shadow-sm ${
                         isSelf
