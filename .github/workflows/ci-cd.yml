@@ -1,0 +1,149 @@
+name: CI/CD Chatify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Quality Checks, Tests & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint (Biome)
+        run: bun run lint
+
+      - name: Typecheck (TypeScript)
+        run: bun run typecheck
+
+      - name: Verify HTMX v4 compatibility
+        run: bunx htmx.org upgrade-check --ext .tsx -- ./src ./public
+
+      - name: Run unit & integration tests
+        env:
+          NODE_ENV: test
+        run: bun test
+
+      - name: Build CSS & self-contained server binary
+        run: bun run build
+
+      - name: Upload compiled server artifact
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatify-server-linux-x64
+          path: server
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to VPS (systemd)
+    needs: ci
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download compiled server artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: chatify-server-linux-x64
+          path: .
+
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
+          VPS_SERVICE_NAME: ${{ secrets.VPS_SERVICE_NAME }}
+        run: |
+          for var in VPS_HOST VPS_USER VPS_SSH_KEY VPS_DEPLOY_PATH VPS_SERVICE_NAME; do
+            if [ -z "${!var}" ]; then
+              echo "Error: GitHub Secret '$var' belum dikonfigurasi."
+              exit 1
+            fi
+          done
+
+      - name: Setup SSH key
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          PORT="${VPS_PORT:-22}"
+          ssh-keyscan -p "$PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Upload binary & restart systemd service (with auto-rollback)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
+          VPS_SERVICE_NAME: ${{ secrets.VPS_SERVICE_NAME }}
+        run: |
+          PORT="${VPS_PORT:-22}"
+          SSH_OPTS="-i ~/.ssh/id_deploy -p $PORT -o StrictHostKeyChecking=accept-new"
+
+          # Pastikan direktori tujuan ada
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" "mkdir -p '${VPS_DEPLOY_PATH}'"
+
+          # Upload ke file sementara (menghindari error 'Text file busy')
+          rsync -az --progress -e "ssh $SSH_OPTS" ./server "${VPS_USER}@${VPS_HOST}:${VPS_DEPLOY_PATH}/server.new"
+
+          # Swap atomik + restart systemd + verifikasi & rollback otomatis jika gagal start
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" bash -s -- "${VPS_DEPLOY_PATH}" "${VPS_SERVICE_NAME}" << 'EOF'
+            set -euo pipefail
+            DEPLOY_PATH="$1"
+            SERVICE_NAME="$2"
+
+            cd "$DEPLOY_PATH"
+            chmod +x server.new
+
+            if [ -f server ]; then
+              cp -f server server.bak
+            fi
+
+            mv -f server.new server
+
+            echo "Merestart service systemd: ${SERVICE_NAME}..."
+            sudo systemctl restart "$SERVICE_NAME"
+            sleep 2
+
+            if sudo systemctl is-active --quiet "$SERVICE_NAME"; then
+              echo "Deploy berhasil! Service ${SERVICE_NAME} aktif dan berjalan."
+              rm -f server.bak
+            else
+              echo "Service ${SERVICE_NAME} gagal aktif! Melakukan rollback otomatis..."
+              sudo journalctl -u "$SERVICE_NAME" -n 30 --no-pager || true
+              if [ -f server.bak ]; then
+                mv -f server.bak server
+                sudo systemctl restart "$SERVICE_NAME" || true
+              fi
+              exit 1
+            fi
+          EOF
