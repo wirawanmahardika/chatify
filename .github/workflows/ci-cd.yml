@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   ci:
-    name: Quality Checks, Tests & Build
+    name: Quality Checks, Tests, Build & Deploy
     runs-on: ubuntu-latest
 
     steps:
@@ -51,30 +51,8 @@ jobs:
       - name: Build CSS & self-contained server binary
         run: bun run build
 
-      - name: Upload compiled server artifact
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@v4
-        with:
-          name: chatify-server-linux-x64
-          path: server
-          retention-days: 1
-          if-no-files-found: error
-
-  deploy:
-    name: Deploy to VPS (systemd)
-    needs: ci
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-
-    environment: production
-
-    steps:
-      - name: Download compiled server artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: chatify-server-linux-x64
-          path: .
-
       - name: Validate deployment secrets
+        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -90,6 +68,7 @@ jobs:
           done
 
       - name: Setup SSH key
+        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -103,6 +82,7 @@ jobs:
           ssh-keyscan -p "$PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
       - name: Upload binary & restart systemd service (with auto-rollback)
+        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
