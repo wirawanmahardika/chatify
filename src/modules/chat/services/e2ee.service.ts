@@ -1,8 +1,8 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { db, roomKeysTable, roomMembersTable, usersTable } from '../../../infra/db';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { db, roomKeysTable, roomMembersTable, roomsTable, usersTable } from '../../../infra/db';
 import { logger } from '../../../infra/logger';
 import { ChatServiceError } from '../errors';
-import type { DistributeRoomKeysBody, SaveIdentityKeysBody } from '../model';
+import type { DistributeRoomKeysBody, ResetIdentityKeysBody, SaveIdentityKeysBody } from '../model';
 import { roomService } from './room.service';
 
 export class E2EEService {
@@ -56,13 +56,57 @@ export class E2EEService {
         logger.info('Kunci identitas E2EE diperbarui', { module: 'chat', userId });
     }
 
+    async resetIdentityKeys(userId: string, dto: ResetIdentityKeysBody): Promise<number> {
+        const memberships = await db
+            .select({ roomId: roomMembersTable.roomId })
+            .from(roomMembersTable)
+            .where(eq(roomMembersTable.userId, userId));
+        const roomIds = memberships.map((m) => m.roomId);
+
+        db.transaction((tx) => {
+            tx.update(usersTable)
+                .set({
+                    publicKey: dto.publicKey,
+                    encryptedPrivateKey: null,
+                    updatedAt: new Date(),
+                })
+                .where(eq(usersTable.id, userId))
+                .run();
+
+            tx.delete(roomKeysTable).where(eq(roomKeysTable.userId, userId)).run();
+
+            if (roomIds.length > 0) {
+                tx.update(roomsTable)
+                    .set({
+                        currentKeyVersion: sql`${roomsTable.currentKeyVersion} + 1`,
+                    })
+                    .where(inArray(roomsTable.id, roomIds))
+                    .run();
+            }
+        });
+
+        logger.warn('Kunci identitas E2EE direset oleh pengguna', {
+            module: 'chat',
+            userId,
+            rotatedRooms: roomIds.length,
+        });
+        return roomIds.length;
+    }
+
     async getRoomKeyBundle(roomId: string, userId: string) {
         const role = await roomService.getMemberRole(roomId, userId);
         if (!role) {
             throw new ChatServiceError('Anda tidak memiliki akses ke ruang obrolan ini', 403);
         }
 
-        const [myKey] = await db
+        const [room] = await db
+            .select({ currentKeyVersion: roomsTable.currentKeyVersion })
+            .from(roomsTable)
+            .where(eq(roomsTable.id, roomId))
+            .limit(1);
+        const currentKeyVersion = room?.currentKeyVersion ?? 1;
+
+        const myRoomKeys = await db
             .select({
                 encryptedKey: roomKeysTable.encryptedKey,
                 senderPublicKey: roomKeysTable.senderPublicKey,
@@ -70,7 +114,9 @@ export class E2EEService {
             })
             .from(roomKeysTable)
             .where(and(eq(roomKeysTable.roomId, roomId), eq(roomKeysTable.userId, userId)))
-            .limit(1);
+            .orderBy(asc(roomKeysTable.keyVersion));
+
+        const myKey = myRoomKeys.find((k) => k.keyVersion === currentKeyVersion) ?? null;
 
         const members = await db
             .select({
@@ -85,12 +131,19 @@ export class E2EEService {
         const existingKeyRows = await db
             .select({ userId: roomKeysTable.userId })
             .from(roomKeysTable)
-            .where(eq(roomKeysTable.roomId, roomId));
+            .where(
+                and(
+                    eq(roomKeysTable.roomId, roomId),
+                    eq(roomKeysTable.keyVersion, currentKeyVersion)
+                )
+            );
         const usersWithKey = new Set(existingKeyRows.map((r) => r.userId));
 
         return {
             roomId,
-            myRoomKey: myKey ?? null,
+            currentKeyVersion,
+            myRoomKey: myKey,
+            myRoomKeys,
             members: members.map((m) => ({
                 userId: m.userId,
                 username: m.username,
@@ -140,11 +193,14 @@ export class E2EEService {
                         createdAt: now,
                     })
                     .onConflictDoUpdate({
-                        target: [roomKeysTable.roomId, roomKeysTable.userId],
+                        target: [
+                            roomKeysTable.roomId,
+                            roomKeysTable.userId,
+                            roomKeysTable.keyVersion,
+                        ],
                         set: {
                             encryptedKey: entry.encryptedKey,
                             senderPublicKey: entry.senderPublicKey,
-                            keyVersion: entry.keyVersion,
                             createdAt: now,
                         },
                     })

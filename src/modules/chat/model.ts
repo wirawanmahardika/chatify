@@ -34,7 +34,12 @@ export const roomWithDetailsSchema = z.object({
 export type RoomWithDetails = z.infer<typeof roomWithDetailsSchema>;
 
 export const E2E_PREFIX = 'e2e:v1:';
-export const isE2ECiphertext = (value: string): boolean => value.startsWith(E2E_PREFIX);
+export const E2E_CIPHERTEXT_REGEX = /^e2e:v([1-9]\d*):/;
+export const isE2ECiphertext = (value: string): boolean => E2E_CIPHERTEXT_REGEX.test(value);
+export const parseE2EKeyVersion = (value: string): number | null => {
+    const match = value.match(E2E_CIPHERTEXT_REGEX);
+    return match ? Number(match[1]) : null;
+};
 
 export const messageTypeSchema = z.enum(['text', 'image', 'file']);
 export type MessageType = z.infer<typeof messageTypeSchema>;
@@ -123,6 +128,25 @@ export const saveIdentityKeysSchema = z.object({
         .optional(),
 });
 export type SaveIdentityKeysBody = z.infer<typeof saveIdentityKeysSchema>;
+
+export const resetIdentityKeysSchema = z.object({
+    publicKey: saveIdentityKeysSchema.shape.publicKey,
+});
+export type ResetIdentityKeysBody = z.infer<typeof resetIdentityKeysSchema>;
+
+export const e2eeUploadMetaSchema = z.object({
+    e2eeType: z.enum(['image', 'file'], {
+        error: 'Tipe lampiran terenkripsi tidak valid',
+    }),
+    e2eeName: z
+        .string()
+        .trim()
+        .refine(
+            (val) => isE2ECiphertext(val) && val.length <= 1024,
+            'Metadata nama file terenkripsi tidak valid'
+        ),
+});
+export type E2EEUploadMeta = z.infer<typeof e2eeUploadMetaSchema>;
 
 export const distributeRoomKeysSchema = z.object({
     keys: z

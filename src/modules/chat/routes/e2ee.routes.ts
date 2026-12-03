@@ -2,7 +2,12 @@ import { Elysia } from 'elysia';
 import { logger } from '../../../infra/logger';
 import { sessionPlugin } from '../../auth/session';
 import { ChatServiceError } from '../errors';
-import { distributeRoomKeysSchema, roomParamsSchema, saveIdentityKeysSchema } from '../model';
+import {
+    distributeRoomKeysSchema,
+    resetIdentityKeysSchema,
+    roomParamsSchema,
+    saveIdentityKeysSchema,
+} from '../model';
 import { e2eeService } from '../services/e2ee.service';
 
 export const e2eeRoutes = new Elysia()
@@ -48,6 +53,36 @@ export const e2eeRoutes = new Elysia()
                 if (code === 'VALIDATION') {
                     set.status = 422;
                     return { error: error.message || 'Kunci enkripsi tidak valid' };
+                }
+            },
+        }
+    )
+    .post(
+        '/e2ee/reset',
+        async ({ body, set, user }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
+            try {
+                const rotatedRooms = await e2eeService.resetIdentityKeys(user.id, body);
+                return { ok: true, rotatedRooms };
+            } catch (error) {
+                logger.error('Gagal mereset kunci E2EE', {
+                    module: 'chat',
+                    userId: user.id,
+                    error,
+                });
+                set.status = 500;
+                return { error: 'Gagal mereset kunci enkripsi' };
+            }
+        },
+        {
+            body: resetIdentityKeysSchema,
+            error({ code, error, set }) {
+                if (code === 'VALIDATION') {
+                    set.status = 422;
+                    return { error: error.message || 'Kunci publik baru tidak valid' };
                 }
             },
         }

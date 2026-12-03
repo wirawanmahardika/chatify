@@ -60,6 +60,7 @@ export const roomsTable = sqliteTable('rooms', {
     type: text('type', { enum: ['direct', 'group'] })
         .default('direct')
         .notNull(),
+    currentKeyVersion: integer('current_key_version').default(1).notNull(),
     createdBy: text('created_by').references(() => usersTable.id, { onDelete: 'set null' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
         .$defaultFn(() => new Date())
@@ -184,7 +185,7 @@ export const roomKeysTable = sqliteTable(
             .notNull(),
     },
     (table) => [
-        primaryKey({ columns: [table.roomId, table.userId] }),
+        primaryKey({ columns: [table.roomId, table.userId, table.keyVersion] }),
         index('room_keys_user_id_idx').on(table.userId),
     ]
 );

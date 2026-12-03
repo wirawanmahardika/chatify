@@ -347,6 +347,7 @@ export class MessageService {
                 and(
                     eq(messagesTable.roomId, roomId),
                     eq(messagesTable.type, 'text'),
+                    eq(messagesTable.isEncrypted, false),
                     isNull(messagesTable.deletedAt),
                     sql`${messagesTable.content} LIKE ${pattern} ESCAPE '\\'`
                 )
@@ -459,6 +460,7 @@ export class MessageService {
             username: row.username,
             type: row.type,
             content: row.content,
+            isEncrypted: row.isEncrypted,
             attachmentUrl: row.attachmentUrl,
             attachmentName: row.attachmentName,
             createdAt: row.createdAt,

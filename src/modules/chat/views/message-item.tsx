@@ -15,7 +15,10 @@ function getMessagePreview(
 ): string {
     if (deletedAt) return '🚫 Pesan telah dihapus';
     if (type === 'image') return '📷 Gambar';
-    if (type === 'file') return `📎 ${attachmentName || content}`;
+    if (type === 'file') {
+        const label = attachmentName || content;
+        return isE2ECiphertext(label) ? '🔒 Lampiran terenkripsi' : `📎 ${label}`;
+    }
     if (isE2ECiphertext(content)) return '🔒 Pesan terenkripsi';
     return content;
 }
@@ -33,6 +36,18 @@ function renderMessageContent(
     }
 
     if (type === 'image' && attachmentUrl) {
+        if (attachmentUrl.endsWith('.enc')) {
+            return (
+                <div
+                    class="min-w-44 min-h-28 rounded-xl bg-black/10 border border-base-300/50 flex items-center justify-center px-3 py-4 text-xs opacity-80"
+                    data-e2e-attachment-url={attachmentUrl}
+                    data-e2e-attachment-type="image"
+                    data-e2e-room={roomId}
+                >
+                    🔒 Memuat gambar terenkripsi...
+                </div>
+            );
+        }
         return (
             <a href={attachmentUrl} target="_blank" rel="noopener noreferrer" class="block">
                 <img
@@ -46,6 +61,41 @@ function renderMessageContent(
     }
 
     if (type === 'file' && attachmentUrl) {
+        if (attachmentUrl.endsWith('.enc')) {
+            const labelCipher = attachmentName || content;
+            return (
+                <button
+                    type="button"
+                    data-e2e-attachment-url={attachmentUrl}
+                    data-e2e-attachment-type="file"
+                    data-e2e-room={roomId}
+                    class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-black/10 hover:bg-black/20 transition font-medium text-xs cursor-pointer text-left"
+                >
+                    <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke-width="1.75"
+                        stroke="currentColor"
+                        class="w-4 h-4 shrink-0"
+                    >
+                        <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13"
+                        />
+                    </svg>
+                    <span
+                        class="truncate max-w-52 underline"
+                        data-msg-body="true"
+                        data-e2e-cipher={isE2ECiphertext(labelCipher) ? labelCipher : undefined}
+                        data-e2e-room={roomId}
+                    >
+                        🔒 Lampiran terenkripsi
+                    </span>
+                </button>
+            );
+        }
         return (
             <a
                 href={attachmentUrl}
@@ -75,6 +125,7 @@ function renderMessageContent(
         return (
             <span
                 class="whitespace-pre-wrap wrap-break-word"
+                data-msg-body="true"
                 data-e2e-cipher={content}
                 data-e2e-room={roomId}
             >
@@ -176,7 +227,16 @@ export const MessageItem = ({
                                 ) : message.replyTo.type === 'image' ? (
                                     '📷 Gambar'
                                 ) : message.replyTo.type === 'file' ? (
-                                    `📎 ${message.replyTo.content}`
+                                    isE2ECiphertext(message.replyTo.content) ? (
+                                        <span
+                                            data-e2e-cipher={message.replyTo.content}
+                                            data-e2e-room={message.roomId}
+                                        >
+                                            🔒 Lampiran terenkripsi
+                                        </span>
+                                    ) : (
+                                        `📎 ${message.replyTo.content}`
+                                    )
                                 ) : isE2ECiphertext(message.replyTo.content) ? (
                                     <span
                                         data-e2e-cipher={message.replyTo.content}
@@ -403,7 +463,28 @@ export const ChatPartial = ({
                 />
             </div>
             <p id={message.roomId} hx-swap-oob="innerHTML">
-                {isSelf ? 'Anda' : message.username}: {preview}
+                {isSelf ? 'Anda' : message.username}:{' '}
+                {!message.deletedAt &&
+                message.type === 'text' &&
+                isE2ECiphertext(message.content) ? (
+                    <span data-e2e-cipher={message.content} data-e2e-room={message.roomId}>
+                        🔒 Pesan terenkripsi
+                    </span>
+                ) : !message.deletedAt &&
+                  message.type === 'file' &&
+                  isE2ECiphertext(message.attachmentName || message.content) ? (
+                    <>
+                        📎{' '}
+                        <span
+                            data-e2e-cipher={message.attachmentName || message.content}
+                            data-e2e-room={message.roomId}
+                        >
+                            🔒 Lampiran terenkripsi
+                        </span>
+                    </>
+                ) : (
+                    preview
+                )}
             </p>
         </>
     );

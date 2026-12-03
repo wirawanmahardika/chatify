@@ -554,6 +554,21 @@ export function ProfilePage({
                                     </form>
                                 </div>
                             )}
+
+                            <div class="pt-4 border-t border-base-300/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <p class="text-[11px] text-base-content/60">
+                                    Lupa passphrase cadangan? Buat kunci E2EE baru untuk melanjutkan
+                                    obrolan terenkripsi (pesan lama tidak dapat dibaca lagi).
+                                </p>
+                                <button
+                                    type="button"
+                                    data-e2ee-reset-btn="true"
+                                    data-alert-target="e2ee-backup-alert"
+                                    class="btn btn-outline btn-error btn-xs rounded-xl shrink-0"
+                                >
+                                    Reset Kunci E2EE
+                                </button>
+                            </div>
                         </div>
 
                         {/* Active Sessions */}

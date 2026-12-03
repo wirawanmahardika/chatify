@@ -540,6 +540,20 @@ export const ChatPage = ({
                             </button>
                         </div>
                     </form>
+                    <div class="pt-3 border-t border-base-300/80 flex flex-col gap-2">
+                        <p class="text-[11px] text-base-content/60">
+                            Lupa passphrase? Anda bisa membuat kunci baru, tetapi pesan terenkripsi
+                            lama tidak akan bisa dibuka lagi.
+                        </p>
+                        <button
+                            type="button"
+                            data-e2ee-reset-btn="true"
+                            data-alert-target="chat-e2ee-restore-alert"
+                            class="btn btn-outline btn-error btn-xs rounded-xl self-start"
+                        >
+                            Buat Kunci Baru (Reset E2EE)
+                        </button>
+                    </div>
                 </div>
             </div>
 

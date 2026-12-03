@@ -621,5 +621,280 @@ describe('Chat Module', () => {
             expect(jsRes.status).toBe(200);
             expect(jsRes.headers.get('Content-Type')).toContain('application/javascript');
         });
+
+        it('merotasi versi kunci grup saat anggota keluar serta mendukung lampiran gambar/file E2EE', async () => {
+            const alice = await authService.register({
+                username: 'rot_alice',
+                password: 'password123',
+            });
+            const bob = await authService.register({
+                username: 'rot_bob',
+                password: 'password123',
+            });
+            const eve = await authService.register({
+                username: 'rot_eve',
+                password: 'password123',
+            });
+
+            const app = createApp();
+            const login = async (username: string) => {
+                const res = await app.handle(
+                    new Request('http://localhost/auth/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username, password: 'password123' }),
+                    })
+                );
+                return res.headers.get('set-cookie')!;
+            };
+
+            const cookieAlice = await login('rot_alice');
+            const cookieBob = await login('rot_bob');
+            const cookieEve = await login('rot_eve');
+
+            await contactService.addFriendship(alice.id, bob.id);
+            await contactService.updateStatusFriendship(bob.id, alice.id, 'accepted');
+            await contactService.addFriendship(alice.id, eve.id);
+            await contactService.updateStatusFriendship(eve.id, alice.id, 'accepted');
+
+            const groupId = await chatService.createGroupRoom(alice.id, 'Grup Rahasia', [
+                bob.id,
+                eve.id,
+            ]);
+
+            const dummyPub = JSON.stringify({ kty: 'EC', crv: 'P-256', x: 'abc', y: 'def' });
+            for (const cookie of [cookieAlice, cookieBob, cookieEve]) {
+                await app.handle(
+                    new Request('http://localhost/e2ee/keys', {
+                        method: 'POST',
+                        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ publicKey: dummyPub }),
+                    })
+                );
+            }
+
+            // Distribusi kunci versi 1 untuk Alice, Bob, Eve
+            const distV1 = await app.handle(
+                new Request(`http://localhost/e2ee/room/${groupId}/keys`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        keys: [
+                            {
+                                userId: alice.id,
+                                encryptedKey: 'iv1:aliceKeyV1',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 1,
+                            },
+                            {
+                                userId: bob.id,
+                                encryptedKey: 'iv1:bobKeyV1xx',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 1,
+                            },
+                            {
+                                userId: eve.id,
+                                encryptedKey: 'iv1:eveKeyV1xx',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 1,
+                            },
+                        ],
+                    }),
+                })
+            );
+            expect(distV1.status).toBe(200);
+
+            // Keluarkan Eve -> versi kunci ruang otomatis naik menjadi 2
+            const removeRes = await app.handle(
+                new Request(`http://localhost/group/${groupId}/members/${eve.id}`, {
+                    method: 'DELETE',
+                    headers: { Cookie: cookieAlice },
+                })
+            );
+            expect(removeRes.status).toBe(200);
+
+            // Eve tidak bisa lagi mengambil bundle kunci ruang
+            const eveBlocked = await app.handle(
+                new Request(`http://localhost/e2ee/room/${groupId}`, {
+                    headers: { Cookie: cookieEve },
+                })
+            );
+            expect(eveBlocked.status).toBe(403);
+
+            // Alice melihat currentKeyVersion === 2, myRoomKey === null, tetapi myRoomKeys tetap menyimpan v1
+            const aliceBundleAfter = await (
+                await app.handle(
+                    new Request(`http://localhost/e2ee/room/${groupId}`, {
+                        headers: { Cookie: cookieAlice },
+                    })
+                )
+            ).json();
+            expect(aliceBundleAfter.currentKeyVersion).toBe(2);
+            expect(aliceBundleAfter.myRoomKey).toBeNull();
+            expect(aliceBundleAfter.myRoomKeys).toHaveLength(1);
+            expect(aliceBundleAfter.myRoomKeys[0].keyVersion).toBe(1);
+
+            // Distribusi kunci versi 2 hanya untuk Alice & Bob
+            const distV2 = await app.handle(
+                new Request(`http://localhost/e2ee/room/${groupId}/keys`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        keys: [
+                            {
+                                userId: alice.id,
+                                encryptedKey: 'iv2:aliceKeyV2',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 2,
+                            },
+                            {
+                                userId: bob.id,
+                                encryptedKey: 'iv2:bobKeyV2xx',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 2,
+                            },
+                        ],
+                    }),
+                })
+            );
+            expect(distV2.status).toBe(200);
+
+            // Bob sekarang memiliki v1 (untuk pesan lama) dan v2 (untuk pesan baru)
+            const bobBundleV2 = await (
+                await app.handle(
+                    new Request(`http://localhost/e2ee/room/${groupId}`, {
+                        headers: { Cookie: cookieBob },
+                    })
+                )
+            ).json();
+            expect(bobBundleV2.currentKeyVersion).toBe(2);
+            expect(bobBundleV2.myRoomKey?.keyVersion).toBe(2);
+            expect(bobBundleV2.myRoomKeys).toHaveLength(2);
+
+            // Pesan terenkripsi v2 diterima & tidak muncul di pencarian SQL LIKE server
+            const v2Cipher = 'e2e:v2:AAAAAAAAAAAAAAAA:SECRETBASE64TOKEN';
+            const msgV2 = await chatService.createMessage({
+                roomId: groupId,
+                userId: alice.id,
+                content: v2Cipher,
+            });
+            expect(msgV2.isEncrypted).toBe(true);
+            const searchRes = await chatService.searchMessages(groupId, 'SECRETBASE64');
+            expect(searchRes).toHaveLength(0);
+
+            // Upload lampiran E2EE dengan magic header tidak valid ditolak (400)
+            const badForm = new FormData();
+            badForm.set('e2ee', '1');
+            badForm.set('e2eeType', 'image');
+            badForm.set('e2eeName', 'e2e:v2:AAAA:BBBB');
+            badForm.set(
+                'file',
+                new File([new Uint8Array(32)], 'bad.enc', { type: 'application/octet-stream' })
+            );
+            const badUploadRes = await app.handle(
+                new Request(`http://localhost/room/${groupId}/upload`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice },
+                    body: badForm,
+                })
+            );
+            expect(badUploadRes.status).toBe(400);
+
+            // Upload lampiran gambar E2EE valid (header "E2E1" + version + IV + cipher)
+            const validBlob = new Uint8Array(40);
+            validBlob.set([0x45, 0x32, 0x45, 0x31, 0, 0, 0, 2], 0);
+            const okForm = new FormData();
+            okForm.set('e2ee', '1');
+            okForm.set('e2eeType', 'image');
+            okForm.set('e2eeName', 'e2e:v2:AAAA:fotoRahasiaCipher');
+            okForm.set(
+                'file',
+                new File([validBlob], 'encrypted.enc', { type: 'application/octet-stream' })
+            );
+            const okUploadRes = await app.handle(
+                new Request(`http://localhost/room/${groupId}/upload`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice },
+                    body: okForm,
+                })
+            );
+            expect(okUploadRes.status).toBe(204);
+
+            // HTML room merender placeholder lampiran terenkripsi (.enc)
+            const roomHtml = await (
+                await app.handle(
+                    new Request(`http://localhost/room/${groupId}`, {
+                        headers: { Cookie: cookieBob },
+                    })
+                )
+            ).text();
+            expect(roomHtml).toContain('data-e2e-attachment-type="image"');
+            const matchUrl = roomHtml.match(/data-e2e-attachment-url="(\/uploads\/[^"]+\.enc)"/);
+            expect(matchUrl).not.toBeNull();
+            const encUrl = matchUrl![1];
+
+            // Bob (anggota) boleh mengunduh .enc; Eve (sudah keluar) ditolak 403
+            const bobFetchEnc = await app.handle(
+                new Request(`http://localhost${encUrl}`, { headers: { Cookie: cookieBob } })
+            );
+            expect(bobFetchEnc.status).toBe(200);
+
+            const eveFetchEnc = await app.handle(
+                new Request(`http://localhost${encUrl}`, { headers: { Cookie: cookieEve } })
+            );
+            expect(eveFetchEnc.status).toBe(403);
+
+            // Reset kunci E2EE Alice: ganti publicKey, hapus cadangan & room_keys lama, naikkan versi ruang
+            const newAlicePub = JSON.stringify({ kty: 'EC', crv: 'P-256', x: 'newX', y: 'newY' });
+            const resetRes = await app.handle(
+                new Request('http://localhost/e2ee/reset', {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ publicKey: newAlicePub }),
+                })
+            );
+            expect(resetRes.status).toBe(200);
+            const resetJson = await resetRes.json();
+            expect(resetJson.ok).toBe(true);
+            expect(resetJson.rotatedRooms).toBeGreaterThanOrEqual(1);
+
+            const aliceMeAfterReset = await (
+                await app.handle(
+                    new Request('http://localhost/e2ee/me', { headers: { Cookie: cookieAlice } })
+                )
+            ).json();
+            expect(aliceMeAfterReset.publicKey).toBe(newAlicePub);
+            expect(aliceMeAfterReset.hasBackup).toBe(false);
+
+            const aliceBundleAfterReset = await (
+                await app.handle(
+                    new Request(`http://localhost/e2ee/room/${groupId}`, {
+                        headers: { Cookie: cookieAlice },
+                    })
+                )
+            ).json();
+            expect(aliceBundleAfterReset.currentKeyVersion).toBe(3);
+            expect(aliceBundleAfterReset.myRoomKeys).toHaveLength(0);
+
+            // Bob tetap menyimpan kunci lama (v1 & v2) untuk membaca riwayat lama
+            const bobBundleAfterReset = await (
+                await app.handle(
+                    new Request(`http://localhost/e2ee/room/${groupId}`, {
+                        headers: { Cookie: cookieBob },
+                    })
+                )
+            ).json();
+            expect(bobBundleAfterReset.currentKeyVersion).toBe(3);
+            expect(bobBundleAfterReset.myRoomKeys).toHaveLength(2);
+
+            // Halaman obrolan & profil menyediakan tombol reset kunci E2EE
+            const homeHtml = await (
+                await app.handle(
+                    new Request('http://localhost/', { headers: { Cookie: cookieAlice } })
+                )
+            ).text();
+            expect(homeHtml).toContain('data-e2ee-reset-btn="true"');
+            expect(roomHtml).toContain('data-msg-body="true"');
+        });
     });
 });

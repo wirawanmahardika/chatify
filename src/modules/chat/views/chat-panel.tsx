@@ -385,6 +385,8 @@ export const ChatPanel = ({
                     hx-encoding="multipart/form-data"
                     hx-target="#upload-alert"
                     hx-trigger="change"
+                    data-e2ee-upload-form="true"
+                    data-e2e-room={room.id}
                     {...{
                         'hx-status:400': 'swap:innerHTML',
                         'hx-status:403': 'swap:innerHTML',

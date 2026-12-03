@@ -1,5 +1,12 @@
-import { and, count, eq, gt, inArray, isNull, max, ne } from 'drizzle-orm';
-import { db, messagesTable, roomMembersTable, roomsTable, usersTable } from '../../../infra/db';
+import { and, count, eq, gt, inArray, isNull, max, ne, sql } from 'drizzle-orm';
+import {
+    db,
+    messagesTable,
+    roomKeysTable,
+    roomMembersTable,
+    roomsTable,
+    usersTable,
+} from '../../../infra/db';
 import { logger } from '../../../infra/logger';
 import { contactService } from '../../contacts/service';
 import { ChatServiceError } from '../errors';
@@ -220,11 +227,34 @@ export class RoomService {
             throw new ChatServiceError('Pemilik grup tidak dapat dikeluarkan');
         }
 
-        await db
-            .delete(roomMembersTable)
-            .where(
-                and(eq(roomMembersTable.roomId, roomId), eq(roomMembersTable.userId, targetUserId))
-            );
+        db.transaction((tx) => {
+            tx.delete(roomMembersTable)
+                .where(
+                    and(
+                        eq(roomMembersTable.roomId, roomId),
+                        eq(roomMembersTable.userId, targetUserId)
+                    )
+                )
+                .run();
+            tx.delete(roomKeysTable)
+                .where(
+                    and(eq(roomKeysTable.roomId, roomId), eq(roomKeysTable.userId, targetUserId))
+                )
+                .run();
+            tx.update(roomsTable)
+                .set({
+                    currentKeyVersion: sql`${roomsTable.currentKeyVersion} + 1`,
+                })
+                .where(eq(roomsTable.id, roomId))
+                .run();
+        });
+
+        logger.info('Anggota grup keluar dan versi kunci E2EE ruang dirotasi', {
+            module: 'chat',
+            actorId,
+            targetUserId,
+            roomId,
+        });
     }
 
     async getMemberRole(

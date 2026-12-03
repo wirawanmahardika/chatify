@@ -47,11 +47,13 @@ document.body.addEventListener('click', (event) => {
 
     const replyBtn = target.closest('[data-reply-id]');
     if (replyBtn instanceof HTMLElement) {
-        setReplyTarget(
-            replyBtn.dataset.replyId || '',
-            replyBtn.dataset.replyUser || 'Pengguna',
-            replyBtn.dataset.replyPreview || ''
-        );
+        const replyId = replyBtn.dataset.replyId || '';
+        const msgEl = replyId ? document.getElementById(`msg-${replyId}`) : null;
+        const decryptedBody = msgEl?.querySelector('[data-msg-body][data-e2e-decrypted="true"]');
+        const previewText = decryptedBody?.textContent?.trim()
+            ? decryptedBody.textContent.trim().slice(0, 80)
+            : replyBtn.dataset.replyPreview || '';
+        setReplyTarget(replyId, replyBtn.dataset.replyUser || 'Pengguna', previewText);
         return;
     }
 
