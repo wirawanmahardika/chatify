@@ -20,15 +20,18 @@ describe('Profile Module', () => {
         );
     });
 
-    it('memperbarui lastSeenAt dan mengambil profil pengguna', async () => {
+    it('memperbarui lastSeenAt, meregenerasi kode pertemanan, dan mengambil profil pengguna', async () => {
         const user = await authService.register({
             username: 'seen_user',
             password: 'password123',
         });
 
         const lastSeen = await profileService.updateLastSeen(user.id);
+        const newCode = await profileService.regenerateFriendCode(user.id);
         const refreshed = await profileService.getUserById(user.id);
         expect(refreshed?.lastSeenAt?.getTime()).toBe(lastSeen.getTime());
+        expect(newCode).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+        expect(refreshed?.friendCode).toBe(newCode);
     });
 
     it('POST /profile/avatar, GET /avatars/:filename, dan DELETE /profile/avatar mengelola foto profil dengan aman', async () => {

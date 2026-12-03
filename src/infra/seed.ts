@@ -11,9 +11,9 @@ import {
 import { logger } from './logger';
 
 const SEED_USERS = [
-    { id: '100001', username: 'alice', password: 'password123' },
-    { id: '100002', username: 'bob', password: 'password123' },
-    { id: '100003', username: 'charlie', password: 'password123' },
+    { id: '100001', friendCode: 'A2B3-C4D5', username: 'alice', password: 'password123' },
+    { id: '100002', friendCode: 'B2C3-D4E5', username: 'bob', password: 'password123' },
+    { id: '100003', friendCode: 'C2D3-E4F5', username: 'charlie', password: 'password123' },
 ];
 
 export async function runSeed() {
@@ -35,6 +35,7 @@ export async function runSeed() {
         .values(
             SEED_USERS.map((u) => ({
                 id: u.id,
+                friendCode: u.friendCode,
                 username: u.username,
                 passwordHash,
                 avatarUrl: null,

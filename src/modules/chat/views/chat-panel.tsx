@@ -357,7 +357,7 @@ export const ChatPanel = ({
             {/* Reply Preview Bar */}
             <div
                 id="reply-preview"
-                class="hidden px-4 py-2 bg-base-200/80 border-t border-base-300/80 flex items-center justify-between gap-2 text-xs shrink-0"
+                class="hidden px-4 py-2 bg-base-200/80 border-t border-base-300/80 items-center justify-between gap-2 text-xs shrink-0"
             >
                 <div class="min-w-0 border-l-2 border-primary pl-2.5">
                     <div class="font-semibold text-primary truncate">

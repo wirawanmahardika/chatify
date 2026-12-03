@@ -9,6 +9,7 @@ import {
 
 export const usersTable = sqliteTable('users', {
     id: text('id').primaryKey(),
+    friendCode: text('friend_code').notNull().unique(),
     username: text('username').notNull().unique(),
     passwordHash: text('password_hash').notNull(),
     avatarUrl: text('avatar_url'),

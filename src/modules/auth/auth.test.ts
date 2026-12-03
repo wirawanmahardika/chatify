@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { db, sessionsTable, usersTable } from '../../infra/db';
 import { RateLimiter } from '../../infra/rateLimit';
+import { normalizeFriendCode } from '../../shared/idGenerator';
 import { createApp } from '../../app';
 import { loginBodySchema, registerBodySchema } from './model';
 import { authService, AuthError } from './service';
@@ -62,7 +63,14 @@ describe('Auth Module', () => {
             });
 
             expect(user.username).toBe('andi_dev');
-            expect(user.id).toHaveLength(6);
+            expect(user.id).toMatch(
+                /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+            );
+            expect(user.friendCode).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+            expect(normalizeFriendCode(user.friendCode.toLowerCase().replace('-', ''))).toBe(
+                user.friendCode
+            );
+            expect(normalizeFriendCode('0O1I-L234')).toBeNull();
             expect(user.passwordHash).not.toBe('rahasia123');
 
             await expect(

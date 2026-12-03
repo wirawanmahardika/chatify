@@ -32,7 +32,7 @@ export function InvitePage({
                             <h2 class="text-xl font-bold">Link Undangan Anda</h2>
                             <p class="text-xs text-base-content/70 leading-relaxed">
                                 Bagikan link ini kepada teman agar mereka dapat menambahkan{' '}
-                                <strong>{user.username}</strong> (ID: {user.id}).
+                                <strong>{user.username}</strong> (Kode: {user.friendCode}).
                             </p>
                             <a href="/contact" class="btn btn-primary btn-sm rounded-xl mt-2">
                                 Kembali ke Kontak
@@ -59,7 +59,7 @@ export function InvitePage({
                             <div>
                                 <h2 class="text-xl font-bold">{target.username}</h2>
                                 <p class="text-xs font-mono text-base-content/60 mt-0.5">
-                                    ID: {target.id}
+                                    Kode: {target.friendCode}
                                 </p>
                             </div>
 

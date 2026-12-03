@@ -57,12 +57,12 @@ export const ChatPage = ({
                                     </h2>
                                     <button
                                         type="button"
-                                        x-data={`{ id: '${user.id}', copied: false }`}
-                                        x-on:click="navigator.clipboard.writeText(id); copied = true; setTimeout(() => copied = false, 1800)"
+                                        x-data={`{ code: '${user.friendCode}', copied: false }`}
+                                        x-on:click="navigator.clipboard.writeText(code); copied = true; setTimeout(() => copied = false, 1800)"
                                         class="text-[11px] font-mono text-base-content/60 hover:text-primary flex items-center gap-1 mt-0.5 cursor-pointer transition"
-                                        title="Salin ID Pengguna"
+                                        title="Salin Kode Pertemanan"
                                     >
-                                        <span x-text="copied ? 'ID Tersalin!' : '#' + id"></span>
+                                        <span x-text="copied ? 'Kode Tersalin!' : code"></span>
                                     </button>
                                 </div>
                             </div>

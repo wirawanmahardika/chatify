@@ -87,23 +87,32 @@ export function ProfilePage({ user }: { user: User }) {
                                 </div>
 
                                 <div
-                                    x-data={`{ id: '${user.id}', copied: false }`}
-                                    class="flex items-center justify-center sm:justify-start gap-2"
+                                    x-data={`{ code: '${user.friendCode}', copied: false }`}
+                                    class="flex flex-wrap items-center justify-center sm:justify-start gap-2"
                                 >
                                     <button
                                         type="button"
-                                        x-on:click="navigator.clipboard.writeText(id); copied = true; setTimeout(() => copied = false, 2000)"
+                                        x-on:click="navigator.clipboard.writeText(code); copied = true; setTimeout(() => copied = false, 2000)"
                                         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-base-100 border border-base-300 hover:border-primary/50 text-xs transition cursor-pointer"
                                     >
-                                        <span class="text-base-content/60">ID:</span>
+                                        <span class="text-base-content/60">Kode:</span>
                                         <span class="font-mono font-semibold text-primary">
-                                            {user.id}
+                                            {user.friendCode}
                                         </span>
                                         <span
                                             class="text-[11px] font-medium ml-1"
                                             x-bind:class="copied ? 'text-success' : 'text-base-content/50'"
                                             x-text="copied ? 'Tersalin!' : 'Salin'"
                                         ></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        hx-post="/profile/friend-code/regenerate"
+                                        hx-target="#avatar-alert"
+                                        hx-confirm="Buat kode pertemanan baru? Link undangan lama tidak akan berlaku lagi."
+                                        class="btn btn-ghost btn-xs rounded-lg border border-base-300/80 text-base-content/70 hover:text-primary"
+                                    >
+                                        Buat Kode Baru
                                     </button>
                                 </div>
 

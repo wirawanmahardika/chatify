@@ -23,6 +23,10 @@ export const userIdParamsSchema = z.object({
     id: z.string().trim().min(1, 'ID pengguna wajib diisi'),
 });
 
+export const inviteCodeParamsSchema = z.object({
+    code: z.string().trim().min(1, 'Kode undangan wajib diisi'),
+});
+
 export const searchUserQuerySchema = z.object({
     q: z.string().trim().max(50, 'Kata kunci pencarian terlalu panjang').default(''),
 });
@@ -38,6 +42,7 @@ export type RelationStatus = z.infer<typeof relationStatusSchema>;
 
 export const userSearchResultSchema = z.object({
     id: z.string(),
+    friendCode: z.string(),
     username: z.string(),
     avatarUrl: z.string().nullable().optional(),
     relationStatus: relationStatusSchema,
@@ -46,6 +51,7 @@ export type UserSearchResult = z.infer<typeof userSearchResultSchema>;
 
 export const requestFriendshipSchema = z.object({
     oppositeId: z.string(),
+    friendCode: z.string(),
     status: friendshipStatusSchema,
     direction: z.enum(['incoming', 'outgoing']),
     username: z.string(),

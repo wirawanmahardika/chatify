@@ -1,57 +1,42 @@
-import { randomInt } from 'crypto';
+import { randomInt } from 'node:crypto';
 
-export class DynamicIdGenerator {
-    private readonly minDigits: number;
-    private readonly maxRisk: number;
+/**
+ * Alfabet Crockford-style (31 karakter) tanpa karakter ambigu (0, O, 1, I, L)
+ * sehingga mudah dibaca dan diketik ulang oleh pengguna.
+ * 31^8 ≈ 852 miliar kombinasi.
+ */
+const FRIEND_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const FRIEND_CODE_LENGTH = 8;
+const FRIEND_CODE_REGEX = /^[A-HJ-NP-Z2-9]{8}$/;
 
-    /**
-     * @param initialDigits Jumlah digit awal (default: 6)
-     * @param maxCollisionRisk Ambang batas risiko collision (default: 0.00001 / 0.001%)
-     */
-    constructor(initialDigits: number = 6, maxCollisionRisk: number = 0.00001) {
-        this.minDigits = initialDigits;
-        this.maxRisk = maxCollisionRisk;
-    }
-
-    /**
-     * Menghitung panjang digit berdasarkan Birthday Paradox: P ≈ (N^2) / (2 * H)
-     */
-    public calculateRequiredDigits(totalExistingIds: number): number {
-        let digits = this.minDigits;
-
-        while (true) {
-            const possibleCombinations = Math.pow(10, digits);
-            const collisionRisk = Math.pow(totalExistingIds, 2) / (2 * possibleCombinations);
-
-            if (collisionRisk < this.maxRisk) {
-                return digits;
-            }
-            digits++;
-        }
-    }
-
-    /**
-     * Generates a cryptographically secure random ID string.
-     */
-    public generateId(totalExistingIds: number): string {
-        const digits = this.calculateRequiredDigits(totalExistingIds);
-
-        // Menentukan batas bawah dan atas angka
-        const min = Math.pow(10, digits - 1);
-        const max = Math.pow(10, digits) - 1;
-        const range = max - min + 1;
-
-        // randomInt dari module 'crypto' bersifat Cryptographically Secure (CSPRNG)
-        const randomNum = min + randomInt(0, range);
-        return randomNum.toString();
-    }
+/**
+ * Menghasilkan primary key internal berupa UUIDv7 (time-ordered, 128-bit)
+ * yang optimal untuk indeks B-tree SQLite dan bebas risiko tabrakan.
+ */
+export function generateUserId(): string {
+    return Bun.randomUUIDv7();
 }
 
-// --- Contoh Penggunaan ---
-export const idGenerator6Digit = new DynamicIdGenerator(6, 0.00001);
+/**
+ * Menghasilkan kode pertemanan publik acak yang aman secara kriptografis (CSPRNG)
+ * dengan format XXXX-XXXX (contoh: K7M9-P4X2).
+ */
+export function generateFriendCode(): string {
+    let raw = '';
+    for (let i = 0; i < FRIEND_CODE_LENGTH; i++) {
+        raw += FRIEND_CODE_ALPHABET[randomInt(0, FRIEND_CODE_ALPHABET.length)];
+    }
+    return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
 
-// const id1: string = idGenerator.generateId(100);    // Output 6 digit (e.g., "482910")
-// const id2: string = idGenerator.generateId(5000);   // Output 7 digit (e.g., "7392014")
-// const id3: string = idGenerator.generateId(50000);  // Output 8 digit (e.g., "91827304")
-
-// console.log({ id1, id2, id3 });
+/**
+ * Menormalisasi input kode pertemanan pengguna (case-insensitive, strip/spasi opsional)
+ * menjadi format kanonis XXXX-XXXX, atau null jika tidak valid.
+ */
+export function normalizeFriendCode(input: string): string | null {
+    const cleaned = input.trim().toUpperCase().replace(/[\s-]+/g, '');
+    if (!FRIEND_CODE_REGEX.test(cleaned)) {
+        return null;
+    }
+    return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
+}

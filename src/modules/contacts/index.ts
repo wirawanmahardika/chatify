@@ -1,11 +1,13 @@
 import { Elysia } from 'elysia';
 import { logger } from '../../infra/logger';
 import { ModalAlert } from '../../shared/components/modal-alert';
+import { normalizeFriendCode } from '../../shared/idGenerator';
 import { sessionPlugin } from '../auth/session';
 import { ContactError, contactService } from './service';
 import {
     addFriendshipBodySchema,
     blockUserBodySchema,
+    inviteCodeParamsSchema,
     searchUserQuerySchema,
     updateStatusFriendshipSchema,
     userIdParamsSchema,
@@ -53,7 +55,7 @@ export const contactsModule = new Elysia()
             if (!q) {
                 return SearchUserResults({
                     results: [],
-                    hint: 'Ketik minimal 3 karakter username atau ID 6 digit.',
+                    hint: 'Ketik minimal 3 karakter username atau Kode Pertemanan (contoh: K7M9-P4X2).',
                 });
             }
 
@@ -74,13 +76,15 @@ export const contactsModule = new Elysia()
         { query: searchUserQuerySchema }
     )
     .get(
-        '/contact/invite/:id',
-        async ({ params: { id }, user, redirect }) => {
+        '/contact/invite/:code',
+        async ({ params: { code }, user, redirect }) => {
             if (!user) return redirect('/auth/login');
-            const preview = await contactService.getInvitePreview(user.id, id);
-            return InvitePage({ user, target: preview, isSelf: user.id === id });
+            const normalized = normalizeFriendCode(code);
+            const isSelf = normalized !== null && normalized === user.friendCode;
+            const preview = isSelf ? null : await contactService.getInvitePreview(user.id, code);
+            return InvitePage({ user, target: preview, isSelf });
         },
-        { params: userIdParamsSchema }
+        { params: inviteCodeParamsSchema }
     )
     .get('/contacts', async ({ user }) => {
         if (!user) return new Response('Tidak memiliki akses', { status: 403 });

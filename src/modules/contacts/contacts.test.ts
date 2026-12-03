@@ -45,7 +45,7 @@ describe('Contacts Module', () => {
         expect(contactsB).toEqual([{ id: userA.id, username: 'user_a' }]);
     });
 
-    it('dapat mencari teman via username (>=3 karakter) atau ID 6 digit dan membatalkan permintaan', async () => {
+    it('dapat mencari teman via username (>=3 karakter) atau Kode Pertemanan dan membatalkan permintaan', async () => {
         const userA = await authService.register({
             username: 'andi_satu',
             password: 'password123',
@@ -56,12 +56,27 @@ describe('Contacts Module', () => {
 
         const byUsername = await contactService.searchUsers(userA.id, 'BUDI');
         expect(byUsername).toEqual([
-            { id: userB.id, username: 'budi_dua', avatarUrl: null, relationStatus: 'none' },
+            {
+                id: userB.id,
+                friendCode: userB.friendCode,
+                username: 'budi_dua',
+                avatarUrl: null,
+                relationStatus: 'none',
+            },
         ]);
 
-        const byId = await contactService.searchUsers(userA.id, userB.id);
-        expect(byId).toEqual([
-            { id: userB.id, username: 'budi_dua', avatarUrl: null, relationStatus: 'none' },
+        const byFriendCode = await contactService.searchUsers(
+            userA.id,
+            userB.friendCode.toLowerCase().replace('-', '')
+        );
+        expect(byFriendCode).toEqual([
+            {
+                id: userB.id,
+                friendCode: userB.friendCode,
+                username: 'budi_dua',
+                avatarUrl: null,
+                relationStatus: 'none',
+            },
         ]);
 
         await contactService.addFriendship(userA.id, userB.id);
@@ -84,7 +99,7 @@ describe('Contacts Module', () => {
         expect(await contactService.getContacts(userA.id)).toEqual([]);
         expect(await contactService.getContacts(userB.id)).toEqual([]);
         expect(await contactService.searchUsers(userA.id, 'blk_b')).toEqual([]);
-        expect(await contactService.getInvitePreview(userB.id, userA.id)).toBeNull();
+        expect(await contactService.getInvitePreview(userB.id, userA.friendCode)).toBeNull();
         expect(await contactService.isBlockedBetween(userA.id, userB.id)).toBe(true);
 
         await expect(contactService.unblockUser(userB.id, userA.id)).rejects.toThrow(ContactError);
@@ -93,7 +108,7 @@ describe('Contacts Module', () => {
         expect(await contactService.isBlockedBetween(userA.id, userB.id)).toBe(false);
     });
 
-    it('GET /contact/invite/:id dan GET /contact/search merender halaman dan hasil pencarian dengan aman', async () => {
+    it('GET /contact/invite/:code dan GET /contact/search merender halaman dan hasil pencarian dengan aman', async () => {
         const userA = await authService.register({ username: 'taro_1', password: 'password123' });
         await authService.register({ username: 'sinta_2', password: 'password123' });
 
@@ -117,7 +132,7 @@ describe('Contacts Module', () => {
         expect(searchHtml).toContain('taro_1');
 
         const inviteRes = await app.handle(
-            new Request(`http://localhost/contact/invite/${userA.id}`, {
+            new Request(`http://localhost/contact/invite/${userA.friendCode}`, {
                 headers: { Cookie: cookieHeader },
             })
         );

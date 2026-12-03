@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const userSchema = z.object({
     id: z.string(),
+    friendCode: z.string(),
     username: z.string(),
     passwordHash: z.string(),
     avatarUrl: z.string().nullable().optional(),

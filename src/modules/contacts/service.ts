@@ -1,6 +1,7 @@
 import { and, eq, inArray, like, ne, or } from 'drizzle-orm';
 import { db, friendshipsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
+import { normalizeFriendCode } from '../../shared/idGenerator';
 import type {
     FriendshipStatus,
     RelationStatus,
@@ -46,14 +47,17 @@ export class ContactService {
         const q = rawQuery.trim();
         if (!q) return [];
 
-        const isSixDigitId = /^\d{6}$/.test(q);
-        if (!isSixDigitId && q.length < 3) {
-            throw new ContactError('Masukkan minimal 3 karakter username atau ID 6 digit');
+        const normalizedCode = normalizeFriendCode(q);
+        if (!normalizedCode && q.length < 3) {
+            throw new ContactError(
+                'Masukkan minimal 3 karakter username atau Kode Pertemanan (contoh: K7M9-P4X2)'
+            );
         }
 
         const matchedUsers = await db
             .select({
                 id: usersTable.id,
+                friendCode: usersTable.friendCode,
                 username: usersTable.username,
                 avatarUrl: usersTable.avatarUrl,
             })
@@ -61,7 +65,9 @@ export class ContactService {
             .where(
                 and(
                     ne(usersTable.id, currentUserId),
-                    isSixDigitId ? eq(usersTable.id, q) : like(usersTable.username, `%${q}%`)
+                    normalizedCode
+                        ? eq(usersTable.friendCode, normalizedCode)
+                        : like(usersTable.username, `%${q}%`)
                 )
             )
             .orderBy(usersTable.username)
@@ -107,6 +113,7 @@ export class ContactService {
             .filter((u) => relationMap.get(u.id) !== 'blocked')
             .map((u) => ({
                 id: u.id,
+                friendCode: u.friendCode,
                 username: u.username,
                 avatarUrl: u.avatarUrl,
                 relationStatus: relationMap.get(u.id) ?? 'none',
@@ -115,23 +122,25 @@ export class ContactService {
 
     async getInvitePreview(
         currentUserId: string,
-        targetId: string
+        rawCode: string
     ): Promise<UserSearchResult | null> {
-        if (currentUserId === targetId) return null;
+        const normalizedCode = normalizeFriendCode(rawCode);
+        if (!normalizedCode) return null;
 
         const [target] = await db
             .select({
                 id: usersTable.id,
+                friendCode: usersTable.friendCode,
                 username: usersTable.username,
                 avatarUrl: usersTable.avatarUrl,
             })
             .from(usersTable)
-            .where(eq(usersTable.id, targetId))
+            .where(eq(usersTable.friendCode, normalizedCode))
             .limit(1);
 
-        if (!target) return null;
+        if (!target || target.id === currentUserId) return null;
 
-        const relation = await this.getRelationBetween(currentUserId, targetId);
+        const relation = await this.getRelationBetween(currentUserId, target.id);
         let relationStatus: RelationStatus = 'none';
         if (relation) {
             if (relation.status === 'blocked') {
@@ -146,6 +155,7 @@ export class ContactService {
 
         return {
             id: target.id,
+            friendCode: target.friendCode,
             username: target.username,
             avatarUrl: target.avatarUrl,
             relationStatus,
@@ -318,6 +328,7 @@ export class ContactService {
         const users = await db
             .select({
                 id: usersTable.id,
+                friendCode: usersTable.friendCode,
                 username: usersTable.username,
                 avatarUrl: usersTable.avatarUrl,
             })
@@ -330,6 +341,7 @@ export class ContactService {
             const info = userMap.get(oppositeId);
             return {
                 oppositeId,
+                friendCode: info?.friendCode ?? '',
                 status: 'blocked' as const,
                 direction: row.senderId === userId ? ('outgoing' as const) : ('incoming' as const),
                 username: info?.username ?? 'Pengguna',
@@ -368,6 +380,7 @@ export class ContactService {
         const users = await db
             .select({
                 id: usersTable.id,
+                friendCode: usersTable.friendCode,
                 username: usersTable.username,
                 avatarUrl: usersTable.avatarUrl,
             })
@@ -381,6 +394,7 @@ export class ContactService {
             const info = userMap.get(oppositeId);
             return {
                 oppositeId,
+                friendCode: info?.friendCode ?? '',
                 status: row.status,
                 direction: row.receiverId === userId ? 'incoming' : 'outgoing',
                 username: info?.username ?? 'Pengguna',

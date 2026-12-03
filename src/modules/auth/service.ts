@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { db, usersTable, sessionsTable } from '../../infra/db';
-import { idGenerator6Digit } from '../../shared/idGenerator';
+import { generateFriendCode, generateUserId } from '../../shared/idGenerator';
 import { logger } from '../../infra/logger';
 import type { RegisterBody, LoginBody, User, Session } from './model';
 
@@ -23,19 +23,38 @@ export class AuthService {
             throw new AuthError('Username sudah digunakan');
         }
 
-        const countUser = await db.$count(usersTable);
         const passwordHash = await Bun.password.hash(dto.password);
-        const user: User = {
-            id: idGenerator6Digit.generateId(countUser),
-            username: dto.username,
-            passwordHash,
-            avatarUrl: null,
-            createdAt: new Date(),
-        };
+        const userId = generateUserId();
+        const createdAt = new Date();
 
-        await db.insert(usersTable).values(user);
-        logger.info('Pengguna baru terdaftar', { module: 'auth', userId: user.id });
-        return user;
+        const MAX_CODE_ATTEMPTS = 5;
+        for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
+            const user: User = {
+                id: userId,
+                friendCode: generateFriendCode(),
+                username: dto.username,
+                passwordHash,
+                avatarUrl: null,
+                createdAt,
+            };
+
+            try {
+                await db.insert(usersTable).values(user);
+                logger.info('Pengguna baru terdaftar', { module: 'auth', userId: user.id });
+                return user;
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                if (message.includes('users.friend_code') && attempt < MAX_CODE_ATTEMPTS - 1) {
+                    continue;
+                }
+                if (message.includes('users.username')) {
+                    throw new AuthError('Username sudah digunakan');
+                }
+                throw error;
+            }
+        }
+
+        throw new AuthError('Gagal membuat kode pertemanan unik, silakan coba lagi');
     }
 
     async login(dto: LoginBody): Promise<Session> {

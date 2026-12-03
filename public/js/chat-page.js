@@ -101,6 +101,7 @@ function setReplyTarget(messageId, username, preview) {
     userEl.textContent = username;
     textEl.textContent = preview;
     previewBar.classList.remove('hidden');
+    previewBar.classList.add('flex');
     if (msgInput) msgInput.focus();
 }
 
@@ -108,7 +109,10 @@ function clearReplyTarget() {
     const hiddenInput = document.getElementById('reply-to-id');
     const previewBar = document.getElementById('reply-preview');
     if (hiddenInput) hiddenInput.value = '';
-    if (previewBar) previewBar.classList.add('hidden');
+    if (previewBar) {
+        previewBar.classList.add('hidden');
+        previewBar.classList.remove('flex');
+    }
 }
 
 function isRoomMuted(roomId) {

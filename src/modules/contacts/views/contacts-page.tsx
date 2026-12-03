@@ -163,7 +163,7 @@ export const ContactsPage = ({
                         ) : (
                             contacts.map((contact) => (
                                 <div
-                                    x-show={`!search || '${contact.username}'.toLowerCase().includes(search.toLowerCase()) || '${contact.oppositeId}'.includes(search)`}
+                                    x-show={`!search || '${contact.username}'.toLowerCase().includes(search.toLowerCase()) || '${contact.friendCode}'.toLowerCase().includes(search.toLowerCase())`}
                                     class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/50 hover:bg-base-100 border border-transparent hover:border-base-300/80 transition w-full"
                                 >
                                     <div class="flex items-center gap-3 min-w-0">
@@ -178,7 +178,7 @@ export const ContactsPage = ({
                                                 {contact.username}
                                             </h3>
                                             <span class="text-[11px] font-mono text-base-content/50 block truncate">
-                                                ID: {contact.oppositeId}
+                                                Kode: {contact.friendCode}
                                             </span>
                                         </div>
                                     </div>
@@ -259,7 +259,7 @@ export const ContactsPage = ({
                                         </p>
                                         {incomingRequests.map((req) => (
                                             <div
-                                                x-show={`!search || '${req.username}'.toLowerCase().includes(search.toLowerCase()) || '${req.oppositeId}'.includes(search)`}
+                                                x-show={`!search || '${req.username}'.toLowerCase().includes(search.toLowerCase()) || '${req.friendCode}'.toLowerCase().includes(search.toLowerCase())`}
                                                 class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/60 border border-base-300/70 gap-2"
                                             >
                                                 <div class="flex items-center gap-2.5 min-w-0">
@@ -274,7 +274,7 @@ export const ContactsPage = ({
                                                             {req.username}
                                                         </h3>
                                                         <span class="text-[11px] font-mono text-base-content/50 block truncate">
-                                                            ID: {req.oppositeId}
+                                                            Kode: {req.friendCode}
                                                         </span>
                                                     </div>
                                                 </div>
@@ -319,7 +319,7 @@ export const ContactsPage = ({
                                         </p>
                                         {outgoingRequests.map((req) => (
                                             <div
-                                                x-show={`!search || '${req.username}'.toLowerCase().includes(search.toLowerCase()) || '${req.oppositeId}'.includes(search)`}
+                                                x-show={`!search || '${req.username}'.toLowerCase().includes(search.toLowerCase()) || '${req.friendCode}'.toLowerCase().includes(search.toLowerCase())`}
                                                 class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/60 border border-base-300/70 gap-2"
                                             >
                                                 <div class="flex items-center gap-2.5 min-w-0">
@@ -383,7 +383,7 @@ export const ContactsPage = ({
                                                 {blocked.username}
                                             </h3>
                                             <span class="text-[11px] font-mono text-base-content/50 block truncate">
-                                                ID: {blocked.oppositeId}
+                                                Kode: {blocked.friendCode}
                                             </span>
                                         </div>
                                     </div>
@@ -445,7 +445,7 @@ export const ContactsPage = ({
                         {/* Quick Invite Link Card */}
                         <div
                             class="rounded-2xl bg-base-200/70 border border-base-300/80 p-5 flex items-center justify-between gap-4"
-                            x-data={`{ invitePath: '/contact/invite/${user.id}', copied: false }`}
+                            x-data={`{ invitePath: '/contact/invite/${user.friendCode}', copied: false }`}
                         >
                             <div class="min-w-0">
                                 <h3 class="text-sm font-bold">Link Undangan Anda</h3>
@@ -504,7 +504,7 @@ export const ContactsPage = ({
                         <input
                             type="text"
                             name="q"
-                            placeholder="Ketik minimal 3 huruf username atau ID 6 digit..."
+                            placeholder="Ketik minimal 3 huruf username atau Kode Pertemanan..."
                             class="input input-bordered bg-base-100 w-full input-sm rounded-xl"
                             hx-get="/contact/search"
                             hx-trigger="input changed delay:400ms, search"
@@ -517,7 +517,7 @@ export const ContactsPage = ({
                         class="max-h-56 overflow-y-auto space-y-2 custom-scrollbar"
                     >
                         <p class="text-xs text-base-content/50">
-                            Ketik minimal 3 karakter username atau ID 6 digit.
+                            Ketik minimal 3 karakter username atau Kode Pertemanan (contoh: K7M9-P4X2).
                         </p>
                     </div>
 
@@ -525,7 +525,7 @@ export const ContactsPage = ({
 
                     <div
                         class="flex items-center justify-between gap-2 bg-base-100/80 border border-base-300/80 p-3 rounded-xl"
-                        x-data={`{ invitePath: '/contact/invite/${user.id}', copied: false }`}
+                        x-data={`{ invitePath: '/contact/invite/${user.friendCode}', copied: false }`}
                     >
                         <div class="truncate text-xs">
                             <p class="font-semibold">Link Undangan Anda</p>
@@ -587,7 +587,7 @@ export function ContactList({ contacts }: { contacts: RequestFriendship[] }) {
                             <div class="min-w-0 text-left">
                                 <h3 class="font-semibold text-sm truncate">{contact.username}</h3>
                                 <span class="text-[11px] font-mono text-base-content/50 block truncate">
-                                    ID: {contact.oppositeId}
+                                    Kode: {contact.friendCode}
                                 </span>
                             </div>
                         </div>
@@ -649,7 +649,7 @@ export function SearchUserResults({
                         <div class="min-w-0">
                             <p class="font-semibold text-sm truncate">{item.username}</p>
                             <span class="text-[11px] font-mono text-base-content/50">
-                                ID: {item.id}
+                                Kode: {item.friendCode}
                             </span>
                         </div>
                     </div>

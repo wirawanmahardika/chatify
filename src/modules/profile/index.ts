@@ -104,6 +104,26 @@ export const profileModule = new Elysia()
             return ModalAlert({ status: 'error', msg: 'Gagal menghapus foto profil' });
         }
     })
+    .post('/profile/friend-code/regenerate', async ({ set, user }) => {
+        if (!user) {
+            set.status = 401;
+            return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+        }
+
+        try {
+            await profileService.regenerateFriendCode(user.id);
+            set.headers['HX-Refresh'] = 'true';
+            return ModalAlert({ status: 'success', msg: 'Kode pertemanan baru berhasil dibuat' });
+        } catch (error) {
+            logger.error('Gagal memperbarui kode pertemanan', {
+                module: 'profile',
+                userId: user.id,
+                error,
+            });
+            set.status = 500;
+            return ModalAlert({ status: 'error', msg: 'Gagal memperbarui kode pertemanan' });
+        }
+    })
     .get(
         '/avatars/:filename',
         async ({ params: { filename }, set }) => {

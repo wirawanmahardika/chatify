@@ -20,14 +20,14 @@ const envSchema = z
         if (data.NODE_ENV === 'production') {
             if (!data.DB_URL) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['DB_URL'],
                     message: 'DB_URL wajib diisi saat production',
                 });
             }
             if (!data.COOKIE_SECRET || data.COOKIE_SECRET.length < 32) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['COOKIE_SECRET'],
                     message: 'COOKIE_SECRET wajib diisi minimal 32 karakter saat production',
                 });
@@ -43,28 +43,28 @@ const envSchema = z
             if (hasAnyS3) {
                 if (!data.S3_ENDPOINT?.trim()) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['S3_ENDPOINT'],
                         message: 'S3_ENDPOINT wajib diisi jika menggunakan S3 storage',
                     });
                 }
                 if (!data.S3_BUCKET?.trim()) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['S3_BUCKET'],
                         message: 'S3_BUCKET wajib diisi jika menggunakan S3 storage',
                     });
                 }
                 if (!data.S3_ACCESS_KEY_ID?.trim()) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['S3_ACCESS_KEY_ID'],
                         message: 'S3_ACCESS_KEY_ID wajib diisi jika menggunakan S3 storage',
                     });
                 }
                 if (!data.S3_SECRET_ACCESS_KEY?.trim()) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['S3_SECRET_ACCESS_KEY'],
                         message: 'S3_SECRET_ACCESS_KEY wajib diisi jika menggunakan S3 storage',
                     });
@@ -98,7 +98,7 @@ const envSchema = z
 const parsedEnv = envSchema.safeParse(process.env);
 
 if (!parsedEnv.success) {
-    console.error('Konfigurasi environment tidak valid:', parsedEnv.error.format());
+    console.error('Konfigurasi environment tidak valid:', z.treeifyError(parsedEnv.error));
     process.exit(1);
 }
 
