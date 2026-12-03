@@ -18,6 +18,7 @@ jobs:
   ci:
     name: Quality Checks, Tests, Build & Deploy
     runs-on: ubuntu-latest
+    environment: production
 
     steps:
       - name: Checkout repository
