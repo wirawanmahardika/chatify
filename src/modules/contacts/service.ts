@@ -1,13 +1,19 @@
 import { and, eq, inArray, like, ne, or } from 'drizzle-orm';
-import { db, friendshipsTable, usersTable } from '../../../shared/db';
-import { logger } from '../../../shared/logger';
-import { ChatServiceError } from '../errors';
+import { db, friendshipsTable, usersTable } from '../../infra/db';
+import { logger } from '../../infra/logger';
 import type {
     FriendshipStatus,
     RelationStatus,
     RequestFriendship,
     UserSearchResult,
-} from '../model';
+} from './model';
+
+export class ContactError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'ContactError';
+    }
+}
 
 export class ContactService {
     private async getRelationBetween(userAId: string, userBId: string) {
@@ -42,7 +48,7 @@ export class ContactService {
 
         const isSixDigitId = /^\d{6}$/.test(q);
         if (!isSixDigitId && q.length < 3) {
-            throw new ChatServiceError('Masukkan minimal 3 karakter username atau ID 6 digit');
+            throw new ContactError('Masukkan minimal 3 karakter username atau ID 6 digit');
         }
 
         const matchedUsers = await db
@@ -148,7 +154,7 @@ export class ContactService {
 
     async addFriendship(senderId: string, receiverId: string): Promise<void> {
         if (senderId === receiverId) {
-            throw new ChatServiceError('Tidak dapat menambahkan diri sendiri sebagai teman');
+            throw new ContactError('Tidak dapat menambahkan diri sendiri sebagai teman');
         }
 
         const [receiver] = await db
@@ -158,19 +164,19 @@ export class ContactService {
             .limit(1);
 
         if (!receiver) {
-            throw new ChatServiceError('Pengguna tidak ditemukan');
+            throw new ContactError('Pengguna tidak ditemukan');
         }
 
         const relation = await this.getRelationBetween(senderId, receiverId);
         if (relation) {
             if (relation.status === 'accepted') {
-                throw new ChatServiceError('Anda sudah berteman dengan pengguna ini');
+                throw new ContactError('Anda sudah berteman dengan pengguna ini');
             }
             if (relation.status === 'pending') {
-                throw new ChatServiceError('Permintaan pertemanan masih menunggu konfirmasi');
+                throw new ContactError('Permintaan pertemanan masih menunggu konfirmasi');
             }
             if (relation.status === 'blocked') {
-                throw new ChatServiceError('Tidak dapat mengirim permintaan pertemanan');
+                throw new ContactError('Tidak dapat mengirim permintaan pertemanan');
             }
 
             await db
@@ -190,7 +196,7 @@ export class ContactService {
         });
 
         logger.info('Permintaan pertemanan dikirim', {
-            module: 'chat',
+            module: 'contacts',
             userId: senderId,
             targetUserId: receiverId,
         });
@@ -209,13 +215,13 @@ export class ContactService {
             .returning({ receiverId: friendshipsTable.receiverId });
 
         if (deleted.length === 0) {
-            throw new ChatServiceError('Permintaan pertemanan tidak ditemukan');
+            throw new ContactError('Permintaan pertemanan tidak ditemukan');
         }
     }
 
     async blockUser(userId: string, targetUserId: string): Promise<void> {
         if (userId === targetUserId) {
-            throw new ChatServiceError('Tidak dapat memblokir diri sendiri');
+            throw new ContactError('Tidak dapat memblokir diri sendiri');
         }
 
         const [target] = await db
@@ -225,7 +231,7 @@ export class ContactService {
             .limit(1);
 
         if (!target) {
-            throw new ChatServiceError('Pengguna tidak ditemukan');
+            throw new ContactError('Pengguna tidak ditemukan');
         }
 
         const existing = await this.getRelationBetween(userId, targetUserId);
@@ -253,7 +259,7 @@ export class ContactService {
         }
 
         logger.info('Pengguna diblokir', {
-            module: 'chat',
+            module: 'contacts',
             userId,
             targetUserId,
         });
@@ -281,11 +287,11 @@ export class ContactService {
             .returning({ senderId: friendshipsTable.senderId });
 
         if (deleted.length === 0) {
-            throw new ChatServiceError('Pengguna tidak ditemukan dalam daftar blokir Anda');
+            throw new ContactError('Pengguna tidak ditemukan dalam daftar blokir Anda');
         }
 
         logger.info('Blokir pengguna dibuka', {
-            module: 'chat',
+            module: 'contacts',
             userId,
             targetUserId,
         });
@@ -411,7 +417,7 @@ export class ContactService {
             .returning({ senderId: friendshipsTable.senderId });
 
         if (updated.length === 0) {
-            throw new ChatServiceError('Permintaan pertemanan tidak ditemukan');
+            throw new ContactError('Permintaan pertemanan tidak ditemukan');
         }
     }
 

@@ -25,6 +25,6 @@ trigger: always_on
 ## Data Exposure & Secrets
 
 - Never expose `passwordHash`, session IDs, or internal stack traces in JSX views, HTTP responses, or client logs.
-- Never write sensitive data (plaintext passwords, `passwordHash`, session IDs, cookies, tokens, or `config` secrets) to server logs via `src/shared/logger.ts`.
+- Never write sensitive data (plaintext passwords, `passwordHash`, session IDs, cookies, tokens, or `config` secrets) to server logs via `src/infra/logger.ts`.
 - Never hardcode secrets, API keys, or fallback production credentials in source code; read configuration exclusively from `config` (`src/config.ts`) and keep `.env` out of version control.
 - Return generic, safe **Indonesian** error messages to users when unexpected server errors occur.

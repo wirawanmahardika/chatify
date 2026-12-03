@@ -2,6 +2,8 @@ import { Elysia } from 'elysia';
 import { html } from '@elysiajs/html';
 import { config } from './config';
 import authModule from './modules/auth';
+import profileModule from './modules/profile';
+import contactsModule from './modules/contacts';
 import chatModule from './modules/chat';
 import styleCss from '../public/style.css' with { type: 'file' };
 import chatPageJs from '../public/js/chat-page.js' with { type: 'file' };
@@ -60,5 +62,7 @@ export function createApp() {
             serveEmbeddedAsset(alpineJs, 'application/javascript; charset=utf-8')
         )
         .use(authModule)
+        .use(profileModule)
+        .use(contactsModule)
         .use(chatModule);
 }

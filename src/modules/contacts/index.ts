@@ -1,25 +1,24 @@
 import { Elysia } from 'elysia';
-import { logger } from '../../../shared/logger';
-import { ModalAlert } from '../../../shared/components/modal-alert';
-import { ChatServiceError } from '../errors';
-import { contactService } from '../services/contact.service';
+import { logger } from '../../infra/logger';
+import { ModalAlert } from '../../shared/components/modal-alert';
+import { sessionPlugin } from '../auth/session';
+import { ContactError, contactService } from './service';
 import {
     addFriendshipBodySchema,
     blockUserBodySchema,
     searchUserQuerySchema,
     updateStatusFriendshipSchema,
     userIdParamsSchema,
-} from '../model';
+} from './model';
 import {
     ContactList,
     ContactsPage,
     InvitePage,
     SearchUserResults,
-} from '../views';
-import { chatSessionPlugin } from '../session';
+} from './views';
 
-export const contactRoutes = new Elysia()
-    .use(chatSessionPlugin)
+export const contactsModule = new Elysia()
+    .use(sessionPlugin)
     .get('/contact', async ({ user, redirect }) => {
         try {
             if (!user) return redirect('/auth/login');
@@ -40,7 +39,7 @@ export const contactRoutes = new Elysia()
                 blockedUsers,
             });
         } catch (error) {
-            logger.error('Gagal memuat halaman kontak', { module: 'chat', error });
+            logger.error('Gagal memuat halaman kontak', { module: 'contacts', error });
             return new Response('Terjadi kesalahan pada server', { status: 500 });
         }
     })
@@ -62,10 +61,10 @@ export const contactRoutes = new Elysia()
                 const results = await contactService.searchUsers(user.id, q);
                 return SearchUserResults({ results });
             } catch (error) {
-                if (error instanceof ChatServiceError) {
+                if (error instanceof ContactError) {
                     return SearchUserResults({ results: [], hint: error.message });
                 }
-                logger.error('Gagal mencari pengguna', { module: 'chat', userId: user.id, error });
+                logger.error('Gagal mencari pengguna', { module: 'contacts', userId: user.id, error });
                 return SearchUserResults({
                     results: [],
                     hint: 'Terjadi kesalahan saat mencari pengguna',
@@ -99,11 +98,11 @@ export const contactRoutes = new Elysia()
                     msg: 'Berhasil mengirim permintaan pertemanan, mohon tunggu konfirmasi penerima',
                 });
             } catch (error) {
-                if (error instanceof ChatServiceError) {
+                if (error instanceof ContactError) {
                     return ModalAlert({ status: 'error', msg: error.message });
                 }
                 logger.error('Gagal mengirim permintaan pertemanan', {
-                    module: 'chat',
+                    module: 'contacts',
                     userId: user?.id,
                     error,
                 });
@@ -132,12 +131,12 @@ export const contactRoutes = new Elysia()
                 set.headers['HX-Refresh'] = 'true';
                 return new Response(null, { status: 200 });
             } catch (error) {
-                if (error instanceof ChatServiceError) {
+                if (error instanceof ContactError) {
                     set.status = 404;
                     return ModalAlert({ status: 'error', msg: error.message });
                 }
                 logger.error('Gagal memperbarui status pertemanan', {
-                    module: 'chat',
+                    module: 'contacts',
                     userId: user?.id,
                     error,
                 });
@@ -155,12 +154,12 @@ export const contactRoutes = new Elysia()
                 set.headers['HX-Refresh'] = 'true';
                 return new Response(null, { status: 200 });
             } catch (error) {
-                if (error instanceof ChatServiceError) {
+                if (error instanceof ContactError) {
                     set.status = 404;
                     return ModalAlert({ status: 'error', msg: error.message });
                 }
                 logger.error('Gagal membatalkan permintaan pertemanan', {
-                    module: 'chat',
+                    module: 'contacts',
                     userId: user?.id,
                     error,
                 });
@@ -178,12 +177,12 @@ export const contactRoutes = new Elysia()
                 set.headers['HX-Refresh'] = 'true';
                 return new Response(null, { status: 200 });
             } catch (error) {
-                if (error instanceof ChatServiceError) {
+                if (error instanceof ContactError) {
                     set.status = 400;
                     return ModalAlert({ status: 'error', msg: error.message });
                 }
                 logger.error('Gagal memblokir pengguna', {
-                    module: 'chat',
+                    module: 'contacts',
                     userId: user?.id,
                     error,
                 });
@@ -201,12 +200,12 @@ export const contactRoutes = new Elysia()
                 set.headers['HX-Refresh'] = 'true';
                 return new Response(null, { status: 200 });
             } catch (error) {
-                if (error instanceof ChatServiceError) {
+                if (error instanceof ContactError) {
                     set.status = 403;
                     return ModalAlert({ status: 'error', msg: error.message });
                 }
                 logger.error('Gagal membuka blokir pengguna', {
-                    module: 'chat',
+                    module: 'contacts',
                     userId: user?.id,
                     error,
                 });
@@ -215,3 +214,5 @@ export const contactRoutes = new Elysia()
         },
         { params: userIdParamsSchema }
     );
+
+export default contactsModule;

@@ -1,17 +1,17 @@
 import { Elysia } from 'elysia';
-import { logger } from '../../../shared/logger';
-import { wsMessageRateLimiter } from '../../../shared/rateLimit';
-import { authService } from '../../auth/service';
+import { logger } from '../../../infra/logger';
+import { wsMessageRateLimiter } from '../../../infra/rateLimit';
+import { profileService } from '../../profile/service';
+import { sessionPlugin } from '../../auth/session';
 import { ChatServiceError } from '../errors';
 import { wsIncomingMessageSchema } from '../model';
 import { messageService } from '../services/message.service';
 import { roomService } from '../services/room.service';
 import { PresencePartial, TypingPartial } from '../views';
 import { broadcastNewMessage, onlineUsers, states } from '../presence';
-import { chatSessionPlugin } from '../session';
 
 export const wsRoutes = new Elysia()
-    .use(chatSessionPlugin)
+    .use(sessionPlugin)
     .ws('/ws', {
         async open(ws) {
             const user = ws.data.user;
@@ -148,7 +148,7 @@ export const wsRoutes = new Elysia()
             sockets.delete(ws.id);
             if (sockets.size === 0) {
                 onlineUsers.delete(user.id);
-                const lastSeenAt = await authService.updateLastSeen(user.id).catch(() => new Date());
+                const lastSeenAt = await profileService.updateLastSeen(user.id).catch(() => new Date());
                 const html = await PresencePartial(user.id, false, lastSeenAt);
                 for (const roomId of subscribedRooms) {
                     ws.publish(roomId, html);

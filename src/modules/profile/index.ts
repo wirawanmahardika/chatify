@@ -1,11 +1,12 @@
+import { basename } from 'node:path';
 import { Elysia } from 'elysia';
-import { basename } from 'path';
-import { logger } from '../../../shared/logger';
-import { storage } from '../../../shared/storage';
-import { ModalAlert } from '../../../shared/components/modal-alert';
-import { authService } from '../service';
-import { avatarFilenameParamsSchema } from '../model';
-import { ProfilePage } from '../views';
+import { logger } from '../../infra/logger';
+import { storage } from '../../infra/storage';
+import { ModalAlert } from '../../shared/components/modal-alert';
+import { sessionPlugin } from '../auth/session';
+import { avatarFilenameParamsSchema } from './model';
+import { profileService } from './service';
+import { ProfilePage } from './views';
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const ALLOWED_AVATAR_MIME: Record<string, string> = {
@@ -22,30 +23,16 @@ async function removeOldAvatarFile(avatarUrl?: string | null) {
     await storage.remove(`avatars/${oldFilename}`);
 }
 
-export const profileRoutes = new Elysia()
-    .get('/profile', async ({ redirect, cookie: { session } }) => {
-        if (!session.value) {
-            session.remove();
-            return redirect('/auth/login');
-        }
-        const user = await authService.validateSession(session.value as string);
-        if (!user) {
-            session.remove();
-            return redirect('/auth/login');
-        }
+export const profileModule = new Elysia()
+    .use(sessionPlugin)
+    .get('/profile', ({ redirect, user }) => {
+        if (!user) return redirect('/auth/login');
         return ProfilePage({ user });
     })
-    .post('/profile/avatar', async ({ request, set, cookie: { session } }) => {
-        if (!session.value) {
+    .post('/profile/avatar', async ({ request, set, user }) => {
+        if (!user) {
             set.status = 401;
             return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
-        }
-
-        const user = await authService.validateSession(session.value as string);
-        if (!user) {
-            session.remove();
-            set.status = 401;
-            return ModalAlert({ status: 'error', msg: 'Sesi tidak valid, silakan masuk ulang' });
         }
 
         try {
@@ -53,7 +40,7 @@ export const profileRoutes = new Elysia()
             const file = formData.get('avatar');
             if (!(file instanceof File)) {
                 set.status = 400;
-                return ModalAlert({ status: 'error', msg: 'File foto profil wajib dipilih' });
+                return ModalAlert({ status: 'error', msg: 'Pilih file foto terlebih dahulu' });
             }
 
             if (file.size <= 0 || file.size > MAX_AVATAR_BYTES) {
@@ -64,7 +51,8 @@ export const profileRoutes = new Elysia()
                 });
             }
 
-            const ext = ALLOWED_AVATAR_MIME[file.type];
+            const normalizedMime = file.type.split(';')[0]?.trim().toLowerCase() || '';
+            const ext = ALLOWED_AVATAR_MIME[normalizedMime];
             if (!ext) {
                 set.status = 400;
                 return ModalAlert({
@@ -73,41 +61,45 @@ export const profileRoutes = new Elysia()
                 });
             }
 
-            const storedFilename = `avatar-${user.id}-${crypto.randomUUID()}.${ext}`;
+            const storedFilename = `${user.id}-${crypto.randomUUID()}.${ext}`;
             await storage.upload(`avatars/${storedFilename}`, file);
 
+            const previousAvatarUrl = user.avatarUrl;
             const avatarUrl = `/avatars/${storedFilename}`;
-            await authService.updateAvatar(user.id, avatarUrl);
-            await removeOldAvatarFile(user.avatarUrl);
+            await profileService.updateAvatar(user.id, avatarUrl);
+            await removeOldAvatarFile(previousAvatarUrl);
 
             set.headers['HX-Refresh'] = 'true';
             return ModalAlert({ status: 'success', msg: 'Foto profil berhasil diperbarui' });
         } catch (error) {
-            logger.error('Gagal mengunggah foto profil', { module: 'auth', userId: user.id, error });
+            logger.error('Gagal mengunggah foto profil', {
+                module: 'profile',
+                userId: user.id,
+                error,
+            });
             set.status = 500;
             return ModalAlert({ status: 'error', msg: 'Gagal mengunggah foto profil' });
         }
     })
-    .delete('/profile/avatar', async ({ set, cookie: { session } }) => {
-        if (!session.value) {
+    .delete('/profile/avatar', async ({ set, user }) => {
+        if (!user) {
             set.status = 401;
             return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
         }
 
-        const user = await authService.validateSession(session.value as string);
-        if (!user) {
-            session.remove();
-            set.status = 401;
-            return ModalAlert({ status: 'error', msg: 'Sesi tidak valid, silakan masuk ulang' });
-        }
-
         try {
-            await authService.updateAvatar(user.id, null);
-            await removeOldAvatarFile(user.avatarUrl);
+            const previousAvatarUrl = user.avatarUrl;
+            await profileService.updateAvatar(user.id, null);
+            await removeOldAvatarFile(previousAvatarUrl);
+
             set.headers['HX-Refresh'] = 'true';
-            return ModalAlert({ status: 'success', msg: 'Foto profil berhasil dihapus' });
+            return ModalAlert({ status: 'success', msg: 'Foto profil dihapus' });
         } catch (error) {
-            logger.error('Gagal menghapus foto profil', { module: 'auth', userId: user.id, error });
+            logger.error('Gagal menghapus foto profil', {
+                module: 'profile',
+                userId: user.id,
+                error,
+            });
             set.status = 500;
             return ModalAlert({ status: 'error', msg: 'Gagal menghapus foto profil' });
         }
@@ -127,3 +119,5 @@ export const profileRoutes = new Elysia()
         },
         { params: avatarFilenameParamsSchema }
     );
+
+export default profileModule;

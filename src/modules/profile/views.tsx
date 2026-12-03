@@ -1,12 +1,12 @@
 import { Html } from '@elysiajs/html';
-import type { User } from '../model';
-import { Layout, type Scripts } from '../../../shared/views/layout';
-import { UserAvatar } from '../../../shared/components/avatar';
+import type { User } from '../auth/model';
+import { Layout, type Scripts } from '../../shared/views/layout';
+import { UserAvatar } from '../../shared/components/avatar';
 import {
     DesktopNavigation,
     MobileNavigation,
     ThemeToggleButton,
-} from '../../../shared/components/navigation';
+} from '../../shared/components/navigation';
 
 export function ProfilePage({ user }: { user: User }) {
     const scripts: Scripts = {

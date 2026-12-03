@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia';
-import { authService } from '../auth/service';
+import { authService } from './service';
 
-export const chatSessionPlugin = new Elysia({ name: 'chat-session' }).resolve(
+export const sessionPlugin = new Elysia({ name: 'auth-session' }).resolve(
     { as: 'scoped' },
     async ({ cookie: { session } }) => {
         if (!session.value) {

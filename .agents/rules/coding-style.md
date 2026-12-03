@@ -19,12 +19,12 @@ trigger: always_on
 
 ## Database (SQLite & Drizzle ORM)
 
-- Use **SQLite** via Bun's built-in `bun:sqlite` driver with Drizzle ORM (`drizzle-orm/sqlite-core` tables in `src/shared/schema.ts`, `drizzle-orm/bun-sqlite` client in `src/shared/db.ts`); do not introduce PostgreSQL or other database servers.
+- Use **SQLite** via Bun's built-in `bun:sqlite` driver with Drizzle ORM (`drizzle-orm/sqlite-core` tables in `src/infra/schema.ts`, `drizzle-orm/bun-sqlite` client in `src/infra/db.ts`); do not introduce PostgreSQL or other database servers.
 - Keep SQLite pragmas enabled (`foreign_keys = ON`, `journal_mode = WAL`, `busy_timeout`) and use `db.transaction(...)` for multi-statement writes.
-- Always import `db` and table definitions (`*Table`) from `src/shared/db.ts`.
+- Always import `db` and table definitions (`*Table`) from `src/infra/db.ts`.
 - Keep all Drizzle queries inside `service.ts` files, not inside route handlers (`index.ts`) or JSX views (`views.tsx`).
 - Pair `drizzle-orm` with **Zod** validations (e.g., `drizzle-zod` or Zod schemas aligned with database tables) whenever possible.
-- When modifying `src/shared/schema.ts`, generate Drizzle migrations in `drizzle/` (`bun run db:generate`) rather than altering the database manually.
+- When modifying `src/infra/schema.ts`, generate Drizzle migrations in `drizzle/` (`bun run db:generate`) rather than altering the database manually.
 
 ## Views & Frontend (JSX, HTMX v4, Alpine.js, Tailwind, DaisyUI)
 
@@ -38,6 +38,6 @@ trigger: always_on
 
 ## Logging
 
-- Use a lightweight shared logger wrapper in `src/shared/logger.ts` instead of calling `console.log`, `console.warn`, or `console.error` directly across modules.
+- Use a lightweight shared logger wrapper in `src/infra/logger.ts` instead of calling `console.log`, `console.warn`, or `console.error` directly across modules.
 - Include structured context fields (e.g., `module`, `userId`, `roomId`, `error`) and appropriate log levels (`debug`, `info`, `warn`, `error`), gating verbose `debug` logs based on `config.NODE_ENV`.
 - In production (`config.NODE_ENV === 'production'`), write log output to files inside `./logs` (creating the directory automatically if needed and keeping `./logs` out of version control).

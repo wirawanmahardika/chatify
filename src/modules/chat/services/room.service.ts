@@ -5,11 +5,11 @@ import {
     roomMembersTable,
     roomsTable,
     usersTable,
-} from '../../../shared/db';
-import { logger } from '../../../shared/logger';
+} from '../../../infra/db';
+import { logger } from '../../../infra/logger';
 import { ChatServiceError } from '../errors';
 import type { RoomWithDetails } from '../model';
-import { contactService } from './contact.service';
+import { contactService } from '../../contacts/service';
 
 export interface MemberReadState {
     userId: string;

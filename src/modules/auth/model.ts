@@ -40,7 +40,3 @@ export const loginBodySchema = z.object({
 });
 
 export type LoginBody = z.infer<typeof loginBodySchema>;
-
-export const avatarFilenameParamsSchema = z.object({
-    filename: z.string().regex(/^[a-zA-Z0-9_-]+\.[a-z0-9]+$/i, 'Nama file avatar tidak valid'),
-});

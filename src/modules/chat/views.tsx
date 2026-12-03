@@ -2,22 +2,16 @@ export { ChatPage } from './views/chat-workspace';
 export {
     TypingPartial,
     PresencePartial,
+    MuteButtonPartial,
+    MessageSearchResults,
+    ChatPanel,
+} from './views/chat-panel';
+export {
     ReadReceiptOobPartial,
     MessageItem,
     EditMessageForm,
     ChatPartial,
     MessageUpdateOobPartial,
     Chats,
-    MuteButtonPartial,
-    MessageSearchResults,
-    ChatPanel,
-} from './views/chat-panel';
-export {
-    ContactsPage,
-    ContactList,
-    SearchUserResults,
-} from './views/contacts';
-export {
-    InvitePage,
-    GroupMembersModalContent,
-} from './views/invite-and-group';
+} from './views/message-item';
+export { GroupMembersModalContent } from './views/group-members';

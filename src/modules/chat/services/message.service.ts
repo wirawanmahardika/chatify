@@ -7,8 +7,8 @@ import {
     roomMembersTable,
     roomsTable,
     usersTable,
-} from '../../../shared/db';
-import { storage } from '../../../shared/storage';
+} from '../../../infra/db';
+import { storage } from '../../../infra/storage';
 import { ChatServiceError } from '../errors';
 import {
     MESSAGE_EDIT_WINDOW_MS,
@@ -19,7 +19,7 @@ import {
     type ReactionEmoji,
     type ReactionSummary,
 } from '../model';
-import { contactService } from './contact.service';
+import { contactService } from '../../contacts/service';
 import { roomService } from './room.service';
 
 const replyMessages = alias(messagesTable, 'reply_messages');
