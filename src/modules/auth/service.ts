@@ -113,6 +113,15 @@ export class AuthService {
         logger.info('Foto profil diperbarui', { module: 'auth', userId });
         return updated;
     }
+
+    async updateLastSeen(userId: string): Promise<Date> {
+        const now = new Date();
+        await db
+            .update(usersTable)
+            .set({ lastSeenAt: now })
+            .where(eq(usersTable.id, userId));
+        return now;
+    }
 }
 
 export const authService = new AuthService();

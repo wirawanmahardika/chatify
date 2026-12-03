@@ -5,6 +5,7 @@ export const userSchema = z.object({
     username: z.string(),
     passwordHash: z.string(),
     avatarUrl: z.string().nullable().optional(),
+    lastSeenAt: z.date().nullable().optional(),
     createdAt: z.date(),
 });
 

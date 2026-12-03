@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { db, sessionsTable, usersTable } from '../../shared/db';
+import { RateLimiter } from '../../shared/rateLimit';
 import { createApp } from '../../app';
 import { loginBodySchema, registerBodySchema } from './model';
 import { authService, AuthError } from './service';
@@ -201,6 +202,58 @@ describe('Auth Module', () => {
             );
             expect(deleteRes.status).toBe(200);
             expect(deleteRes.headers.get('HX-Refresh')).toBe('true');
+        });
+
+        it('POST /auth/logout menghapus sesi, GET /auth/logout ditolak, dan header keamanan terpasang', async () => {
+            const user = await authService.register({
+                username: 'logout_user',
+                password: 'password123',
+            });
+            const lastSeen = await authService.updateLastSeen(user.id);
+            const refreshedUser = await authService.getUserById(user.id);
+            expect(refreshedUser?.lastSeenAt?.getTime()).toBe(lastSeen.getTime());
+
+            const app = createApp();
+            const loginRes = await app.handle(
+                new Request('http://localhost/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: 'logout_user', password: 'password123' }),
+                })
+            );
+            expect(loginRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+            expect(loginRes.headers.get('X-Frame-Options')).toBe('DENY');
+            expect(loginRes.headers.get('Content-Security-Policy')).toContain("default-src 'self'");
+
+            const sessionCookie = loginRes.headers.get('set-cookie')!;
+
+            const getLogoutRes = await app.handle(
+                new Request('http://localhost/auth/logout', {
+                    headers: { Cookie: sessionCookie },
+                })
+            );
+            expect(getLogoutRes.status).toBe(404);
+
+            const postLogoutRes = await app.handle(
+                new Request('http://localhost/auth/logout', {
+                    method: 'POST',
+                    headers: { Cookie: sessionCookie },
+                })
+            );
+            expect(postLogoutRes.status).toBe(302);
+            expect(postLogoutRes.headers.get('location')).toBe('/auth/login');
+        });
+
+        it('RateLimiter membatasi percobaan berlebih dan reset setelah jendela waktu habis', () => {
+            const limiter = new RateLimiter({ windowMs: 1000, max: 2, skipInTest: false });
+            expect(limiter.check('ip:1', 1000).allowed).toBe(true);
+            expect(limiter.check('ip:1', 1100).allowed).toBe(true);
+
+            const blocked = limiter.check('ip:1', 1200);
+            expect(blocked.allowed).toBe(false);
+            expect(blocked.retryAfterSeconds).toBe(1);
+
+            expect(limiter.check('ip:1', 2100).allowed).toBe(true);
         });
     });
 });

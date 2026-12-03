@@ -4,6 +4,7 @@ import {
     integer,
     primaryKey,
     index,
+    type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
 export const usersTable = sqliteTable('users', {
@@ -11,6 +12,7 @@ export const usersTable = sqliteTable('users', {
     username: text('username').notNull().unique(),
     passwordHash: text('password_hash').notNull(),
     avatarUrl: text('avatar_url'),
+    lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
         .$defaultFn(() => new Date())
         .notNull(),
@@ -55,6 +57,7 @@ export const roomMembersTable = sqliteTable(
         lastReadAt: integer('last_read_at', { mode: 'timestamp_ms' })
             .$defaultFn(() => new Date())
             .notNull(),
+        isMuted: integer('is_muted', { mode: 'boolean' }).default(false).notNull(),
         joinedAt: integer('joined_at', { mode: 'timestamp_ms' })
             .$defaultFn(() => new Date())
             .notNull(),
@@ -81,11 +84,36 @@ export const messagesTable = sqliteTable(
         content: text('content').notNull(),
         attachmentUrl: text('attachment_url'),
         attachmentName: text('attachment_name'),
+        replyToId: integer('reply_to_id').references((): AnySQLiteColumn => messagesTable.id, {
+            onDelete: 'set null',
+        }),
+        editedAt: integer('edited_at', { mode: 'timestamp_ms' }),
+        deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
         createdAt: integer('created_at', { mode: 'timestamp_ms' })
             .$defaultFn(() => new Date())
             .notNull(),
     },
-    (table) => [index('messages_room_created_idx').on(table.roomId, table.createdAt)]
+    (table) => [
+        index('messages_room_created_idx').on(table.roomId, table.createdAt),
+        index('messages_room_id_idx').on(table.roomId, table.id),
+    ]
+);
+
+export const messageReactionsTable = sqliteTable(
+    'message_reactions',
+    {
+        messageId: integer('message_id')
+            .notNull()
+            .references(() => messagesTable.id, { onDelete: 'cascade' }),
+        userId: text('user_id')
+            .notNull()
+            .references(() => usersTable.id, { onDelete: 'cascade' }),
+        emoji: text('emoji').notNull(),
+        createdAt: integer('created_at', { mode: 'timestamp_ms' })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.messageId, table.userId] })]
 );
 
 export const friendshipsTable = sqliteTable(

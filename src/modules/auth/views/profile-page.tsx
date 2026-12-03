@@ -31,26 +31,28 @@ export function ProfilePage({ user }: { user: User }) {
                         </div>
                         <div class="flex items-center gap-2">
                             <ThemeToggleButton class="md:hidden" />
-                            <a
-                                href="/auth/logout"
-                                class="btn btn-ghost btn-sm rounded-xl text-error hover:bg-error/10 gap-1.5"
-                            >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke-width="1.75"
-                                    stroke="currentColor"
-                                    class="w-4 h-4"
+                            <form method="POST" action="/auth/logout">
+                                <button
+                                    type="submit"
+                                    class="btn btn-ghost btn-sm rounded-xl text-error hover:bg-error/10 gap-1.5"
                                 >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
-                                    />
-                                </svg>
-                                <span class="hidden sm:inline">Keluar</span>
-                            </a>
+                                    <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        fill="none"
+                                        viewBox="0 0 24 24"
+                                        stroke-width="1.75"
+                                        stroke="currentColor"
+                                        class="w-4 h-4"
+                                    >
+                                        <path
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
+                                        />
+                                    </svg>
+                                    <span class="hidden sm:inline">Keluar</span>
+                                </button>
+                            </form>
                         </div>
                     </header>
 
@@ -221,12 +223,14 @@ export function ProfilePage({ user }: { user: User }) {
                                         Akhiri sesi pada perangkat ini
                                     </p>
                                 </div>
-                                <a
-                                    href="/auth/logout"
-                                    class="btn btn-error btn-sm btn-outline rounded-xl shrink-0"
-                                >
-                                    Logout
-                                </a>
+                                <form method="POST" action="/auth/logout">
+                                    <button
+                                        type="submit"
+                                        class="btn btn-error btn-sm btn-outline rounded-xl shrink-0"
+                                    >
+                                        Logout
+                                    </button>
+                                </form>
                             </div>
                         </div>
                     </div>

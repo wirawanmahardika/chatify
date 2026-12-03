@@ -1,14 +1,40 @@
-import { and, desc, eq, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import {
     db,
+    messageReactionsTable,
     messagesTable,
     roomMembersTable,
     roomsTable,
     usersTable,
 } from '../../../shared/db';
-import type { Message, MessageType, MessageWithUser } from '../model';
+import { storage } from '../../../shared/storage';
+import { ChatServiceError } from '../errors';
+import {
+    MESSAGE_EDIT_WINDOW_MS,
+    type ChatMessage,
+    type Message,
+    type MessageType,
+    type MessageWithUser,
+    type ReactionEmoji,
+    type ReactionSummary,
+} from '../model';
 import { contactService } from './contact.service';
 import { roomService } from './room.service';
+
+const replyMessages = alias(messagesTable, 'reply_messages');
+const replyUsers = alias(usersTable, 'reply_users');
+
+export interface MessageSearchResult {
+    id: number;
+    username: string;
+    content: string;
+    createdAt: Date;
+}
+
+function escapeLikePattern(value: string): string {
+    return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
 
 export class MessageService {
     async canSendMessageInRoom(userId: string, roomId: string): Promise<boolean> {
@@ -38,7 +64,7 @@ export class MessageService {
         const [msg] = await db
             .select({ roomId: messagesTable.roomId })
             .from(messagesTable)
-            .where(eq(messagesTable.attachmentUrl, attachmentUrl))
+            .where(and(eq(messagesTable.attachmentUrl, attachmentUrl), isNull(messagesTable.deletedAt)))
             .limit(1);
 
         if (!msg) return false;
@@ -74,6 +100,34 @@ export class MessageService {
             .limit(limit);
     }
 
+    /**
+     * Mengambil pesan lengkap (balasan + reaksi) secara kronologis (lama → baru).
+     * `beforeId` dipakai sebagai cursor pagination berbasis ID (monoton & presisi).
+     */
+    async getChatMessages(
+        roomId: string,
+        options: { limit?: number; beforeId?: number } = {}
+    ): Promise<ChatMessage[]> {
+        const limit = options.limit ?? 20;
+        const condition =
+            options.beforeId !== undefined
+                ? and(eq(messagesTable.roomId, roomId), lt(messagesTable.id, options.beforeId))
+                : eq(messagesTable.roomId, roomId);
+
+        const rows = await this.selectChatMessages()
+            .where(condition)
+            .orderBy(desc(messagesTable.id))
+            .limit(limit);
+
+        return (await this.hydrate(rows)).reverse();
+    }
+
+    async getChatMessageById(messageId: number): Promise<ChatMessage | null> {
+        const rows = await this.selectChatMessages().where(eq(messagesTable.id, messageId)).limit(1);
+        const [message] = await this.hydrate(rows);
+        return message ?? null;
+    }
+
     async createMessage(data: {
         roomId: string;
         userId: string;
@@ -81,7 +135,23 @@ export class MessageService {
         type?: MessageType;
         attachmentUrl?: string | null;
         attachmentName?: string | null;
+        replyToId?: number | null;
     }): Promise<Message> {
+        let replyToId: number | null = null;
+        if (data.replyToId) {
+            const [target] = await db
+                .select({ id: messagesTable.id })
+                .from(messagesTable)
+                .where(
+                    and(eq(messagesTable.id, data.replyToId), eq(messagesTable.roomId, data.roomId))
+                )
+                .limit(1);
+            if (!target) {
+                throw new ChatServiceError('Pesan yang dibalas tidak ditemukan', 404);
+            }
+            replyToId = target.id;
+        }
+
         const [created] = await db
             .insert(messagesTable)
             .values({
@@ -91,6 +161,7 @@ export class MessageService {
                 content: data.content,
                 attachmentUrl: data.attachmentUrl ?? null,
                 attachmentName: data.attachmentName ?? null,
+                replyToId,
             })
             .returning({
                 id: messagesTable.id,
@@ -106,22 +177,292 @@ export class MessageService {
         return created;
     }
 
-    async getPreviousMessages(roomId: string, beforeDate: Date, limit: number) {
+    async editMessage(messageId: number, actorId: string, content: string): Promise<ChatMessage> {
+        const message = await this.requireMessage(messageId);
+
+        if (message.userId !== actorId) {
+            throw new ChatServiceError('Anda hanya dapat mengedit pesan milik sendiri');
+        }
+        if (message.deletedAt) {
+            throw new ChatServiceError('Pesan yang sudah dihapus tidak dapat diedit');
+        }
+        if (message.type !== 'text') {
+            throw new ChatServiceError('Hanya pesan teks yang dapat diedit');
+        }
+        if (Date.now() - message.createdAt.getTime() > MESSAGE_EDIT_WINDOW_MS) {
+            throw new ChatServiceError('Batas waktu mengedit pesan (15 menit) sudah lewat');
+        }
+        if (!(await this.canSendMessageInRoom(actorId, message.roomId))) {
+            throw new ChatServiceError('Anda tidak memiliki izin di ruang obrolan ini');
+        }
+
+        if (content !== message.content) {
+            await db
+                .update(messagesTable)
+                .set({ content, editedAt: new Date() })
+                .where(eq(messagesTable.id, messageId));
+        }
+
+        return (await this.getChatMessageById(messageId))!;
+    }
+
+    /**
+     * "Hapus untuk semua orang": pengirim, atau owner/admin grup (moderasi).
+     * Isi & lampiran dibersihkan, baris pesan tetap ada agar urutan/balasan konsisten.
+     */
+    async deleteMessage(messageId: number, actorId: string): Promise<ChatMessage> {
+        const message = await this.requireMessage(messageId);
+
+        const role = await roomService.getMemberRole(message.roomId, actorId);
+        if (!role) {
+            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini');
+        }
+
+        const isOwnMessage = message.userId === actorId;
+        if (!isOwnMessage) {
+            const roomType = await roomService.getRoomType(message.roomId);
+            const isModerator = roomType === 'group' && (role === 'owner' || role === 'admin');
+            if (!isModerator) {
+                throw new ChatServiceError('Anda tidak memiliki izin menghapus pesan ini');
+            }
+        }
+
+        if (!message.deletedAt) {
+            db.transaction((tx) => {
+                tx.update(messagesTable)
+                    .set({
+                        content: '',
+                        attachmentUrl: null,
+                        attachmentName: null,
+                        deletedAt: new Date(),
+                    })
+                    .where(eq(messagesTable.id, messageId))
+                    .run();
+                tx.delete(messageReactionsTable)
+                    .where(eq(messageReactionsTable.messageId, messageId))
+                    .run();
+            });
+
+            if (message.attachmentUrl) {
+                const key = message.attachmentUrl.replace(/^\//, '');
+                await storage.remove(key);
+            }
+        }
+
+        return (await this.getChatMessageById(messageId))!;
+    }
+
+    /**
+     * Satu reaksi per pengguna per pesan: emoji sama → dibatalkan, emoji berbeda → diganti.
+     */
+    async toggleReaction(
+        messageId: number,
+        actorId: string,
+        emoji: ReactionEmoji
+    ): Promise<ChatMessage> {
+        const message = await this.requireMessage(messageId);
+        if (message.deletedAt) {
+            throw new ChatServiceError('Tidak dapat memberi reaksi pada pesan yang dihapus');
+        }
+        if (!(await this.canSendMessageInRoom(actorId, message.roomId))) {
+            throw new ChatServiceError('Anda tidak memiliki izin di ruang obrolan ini');
+        }
+
+        const [existing] = await db
+            .select({ emoji: messageReactionsTable.emoji })
+            .from(messageReactionsTable)
+            .where(
+                and(
+                    eq(messageReactionsTable.messageId, messageId),
+                    eq(messageReactionsTable.userId, actorId)
+                )
+            )
+            .limit(1);
+
+        if (existing?.emoji === emoji) {
+            await db
+                .delete(messageReactionsTable)
+                .where(
+                    and(
+                        eq(messageReactionsTable.messageId, messageId),
+                        eq(messageReactionsTable.userId, actorId)
+                    )
+                );
+        } else {
+            await db
+                .insert(messageReactionsTable)
+                .values({ messageId, userId: actorId, emoji })
+                .onConflictDoUpdate({
+                    target: [messageReactionsTable.messageId, messageReactionsTable.userId],
+                    set: { emoji, createdAt: new Date() },
+                });
+        }
+
+        return (await this.getChatMessageById(messageId))!;
+    }
+
+    /** Mengambil pesan + memastikan aktor adalah anggota room (anti-IDOR). */
+    async getMessageForMember(messageId: number, userId: string): Promise<ChatMessage> {
+        const message = await this.getChatMessageById(messageId);
+        if (!message) {
+            throw new ChatServiceError('Pesan tidak ditemukan', 404);
+        }
+        if (!(await roomService.isUserInRoom(userId, message.roomId))) {
+            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini');
+        }
+        return message;
+    }
+
+    async searchMessages(
+        roomId: string,
+        rawQuery: string,
+        limit: number = 20
+    ): Promise<MessageSearchResult[]> {
+        const query = rawQuery.trim();
+        if (query.length < 2) return [];
+
+        const pattern = `%${escapeLikePattern(query)}%`;
         return db
             .select({
-                senderId: messagesTable.userId,
-                sender: usersTable.username,
+                id: messagesTable.id,
+                username: usersTable.username,
+                content: messagesTable.content,
+                createdAt: messagesTable.createdAt,
+            })
+            .from(messagesTable)
+            .innerJoin(usersTable, eq(messagesTable.userId, usersTable.id))
+            .where(
+                and(
+                    eq(messagesTable.roomId, roomId),
+                    eq(messagesTable.type, 'text'),
+                    isNull(messagesTable.deletedAt),
+                    sql`${messagesTable.content} LIKE ${pattern} ESCAPE '\\'`
+                )
+            )
+            .orderBy(desc(messagesTable.id))
+            .limit(limit);
+    }
+
+    /** ID pesan milik `senderId` yang berubah status menjadi "dibaca" pada rentang (from, to]. */
+    async getMessageIdsReadInRange(
+        roomId: string,
+        senderId: string,
+        from: Date,
+        to: Date,
+        limit: number = 100
+    ): Promise<number[]> {
+        const rows = await db
+            .select({ id: messagesTable.id })
+            .from(messagesTable)
+            .where(
+                and(
+                    eq(messagesTable.roomId, roomId),
+                    eq(messagesTable.userId, senderId),
+                    gt(messagesTable.createdAt, from),
+                    lte(messagesTable.createdAt, to),
+                    isNull(messagesTable.deletedAt)
+                )
+            )
+            .orderBy(desc(messagesTable.id))
+            .limit(limit);
+        return rows.map((r) => r.id);
+    }
+
+    private async requireMessage(messageId: number) {
+        const [message] = await db
+            .select()
+            .from(messagesTable)
+            .where(eq(messagesTable.id, messageId))
+            .limit(1);
+        if (!message) {
+            throw new ChatServiceError('Pesan tidak ditemukan', 404);
+        }
+        return message;
+    }
+
+    private selectChatMessages() {
+        return db
+            .select({
+                id: messagesTable.id,
+                roomId: messagesTable.roomId,
+                userId: messagesTable.userId,
+                username: usersTable.username,
                 type: messagesTable.type,
                 content: messagesTable.content,
                 attachmentUrl: messagesTable.attachmentUrl,
                 attachmentName: messagesTable.attachmentName,
                 createdAt: messagesTable.createdAt,
+                editedAt: messagesTable.editedAt,
+                deletedAt: messagesTable.deletedAt,
+                replyId: replyMessages.id,
+                replyType: replyMessages.type,
+                replyContent: replyMessages.content,
+                replyDeletedAt: replyMessages.deletedAt,
+                replyUsername: replyUsers.username,
             })
             .from(messagesTable)
             .innerJoin(usersTable, eq(messagesTable.userId, usersTable.id))
-            .where(and(eq(messagesTable.roomId, roomId), lt(messagesTable.createdAt, beforeDate)))
-            .orderBy(desc(messagesTable.createdAt))
-            .limit(limit);
+            .leftJoin(replyMessages, eq(messagesTable.replyToId, replyMessages.id))
+            .leftJoin(replyUsers, eq(replyMessages.userId, replyUsers.id))
+            .$dynamic();
+    }
+
+    private async hydrate(
+        rows: Awaited<ReturnType<ReturnType<MessageService['selectChatMessages']>['execute']>>
+    ): Promise<ChatMessage[]> {
+        if (rows.length === 0) return [];
+
+        const reactionRows = await db
+            .select({
+                messageId: messageReactionsTable.messageId,
+                userId: messageReactionsTable.userId,
+                emoji: messageReactionsTable.emoji,
+            })
+            .from(messageReactionsTable)
+            .where(
+                inArray(
+                    messageReactionsTable.messageId,
+                    rows.map((r) => r.id)
+                )
+            )
+            .orderBy(messageReactionsTable.createdAt);
+
+        const reactionMap = new Map<number, ReactionSummary[]>();
+        for (const reaction of reactionRows) {
+            const list = reactionMap.get(reaction.messageId) ?? [];
+            const existing = list.find((r) => r.emoji === reaction.emoji);
+            if (existing) {
+                existing.userIds.push(reaction.userId);
+            } else {
+                list.push({ emoji: reaction.emoji, userIds: [reaction.userId] });
+            }
+            reactionMap.set(reaction.messageId, list);
+        }
+
+        return rows.map((row) => ({
+            id: row.id,
+            roomId: row.roomId,
+            userId: row.userId,
+            username: row.username,
+            type: row.type,
+            content: row.content,
+            attachmentUrl: row.attachmentUrl,
+            attachmentName: row.attachmentName,
+            createdAt: row.createdAt,
+            editedAt: row.editedAt,
+            deletedAt: row.deletedAt,
+            replyTo:
+                row.replyId !== null && row.replyType !== null
+                    ? {
+                          id: row.replyId,
+                          username: row.replyUsername ?? 'Pengguna',
+                          type: row.replyType,
+                          content: row.replyContent ?? '',
+                          isDeleted: row.replyDeletedAt !== null,
+                      }
+                    : null,
+            reactions: reactionMap.get(row.id) ?? [],
+        }));
     }
 }
 

@@ -1,10 +1,13 @@
 import { Elysia } from 'elysia';
 import { logger } from '../../../shared/logger';
+import { wsMessageRateLimiter } from '../../../shared/rateLimit';
+import { authService } from '../../auth/service';
+import { ChatServiceError } from '../errors';
 import { wsIncomingMessageSchema } from '../model';
 import { messageService } from '../services/message.service';
 import { roomService } from '../services/room.service';
-import { ChatPartial, PresencePartial, TypingPartial } from '../views';
-import { onlineUsers, states } from '../presence';
+import { PresencePartial, TypingPartial } from '../views';
+import { broadcastNewMessage, onlineUsers, states } from '../presence';
 import { chatSessionPlugin } from '../session';
 
 export const wsRoutes = new Elysia()
@@ -36,7 +39,7 @@ export const wsRoutes = new Elysia()
             onlineUsers.set(user.id, sockets);
 
             if (wasOffline) {
-                const html = PresencePartial(user.id, true);
+                const html = await PresencePartial(user.id, true);
                 for (const roomId of subscribedRooms) {
                     ws.publish(roomId, html);
                 }
@@ -58,8 +61,18 @@ export const wsRoutes = new Elysia()
             const payload = parsed.data;
             switch (payload.type) {
                 case 'chatting': {
-                    const { roomId, message } = payload;
+                    const { roomId, message, replyToId } = payload;
                     const user = clientState.user;
+
+                    const limit = wsMessageRateLimiter.check(user.id);
+                    if (!limit.allowed) {
+                        logger.warn('Batas kirim pesan WebSocket terlampaui', {
+                            module: 'chat',
+                            userId: user.id,
+                            roomId,
+                        });
+                        return;
+                    }
 
                     const canSend = await messageService.canSendMessageInRoom(user.id, roomId);
                     if (!canSend) {
@@ -76,31 +89,35 @@ export const wsRoutes = new Elysia()
                         clientState.subscribedRooms.add(roomId);
                     }
 
-                    const created = await messageService.createMessage({
-                        roomId,
-                        userId: user.id,
-                        content: message,
-                    });
+                    try {
+                        const created = await messageService.createMessage({
+                            roomId,
+                            userId: user.id,
+                            content: message,
+                            replyToId,
+                        });
 
-                    const response = ChatPartial({
-                        isSelf: false,
-                        username: user.username,
-                        content: message,
-                        roomId,
-                        createdAt: created.createdAt,
-                        type: 'text',
-                    });
-                    ws.publish(roomId, response);
-
-                    const selfResponse = ChatPartial({
-                        isSelf: true,
-                        username: user.username,
-                        content: message,
-                        roomId,
-                        createdAt: created.createdAt,
-                        type: 'text',
-                    });
-                    ws.send(selfResponse);
+                        const hydrated = await messageService.getChatMessageById(created.id);
+                        if (hydrated) {
+                            await broadcastNewMessage(hydrated);
+                        }
+                    } catch (error) {
+                        if (error instanceof ChatServiceError) {
+                            logger.warn('Pesan gagal dibuat', {
+                                module: 'chat',
+                                userId: user.id,
+                                roomId,
+                                reason: error.message,
+                            });
+                            return;
+                        }
+                        logger.error('Kesalahan saat menyimpan pesan WS', {
+                            module: 'chat',
+                            userId: user.id,
+                            roomId,
+                            error,
+                        });
+                    }
                     break;
                 }
                 case 'typing': {
@@ -110,30 +127,31 @@ export const wsRoutes = new Elysia()
                     const canSend = await messageService.canSendMessageInRoom(user.id, roomId);
                     if (!canSend) return;
 
-                    ws.publish(roomId, TypingPartial(roomId, user.username, isTyping));
+                    ws.publish(roomId, await TypingPartial(roomId, user.username, isTyping));
                     break;
                 }
             }
         },
-        close(ws) {
+        async close(ws) {
             const clientState = states.get(ws.id);
-            if (clientState) {
-                const { user, subscribedRooms } = clientState;
-                for (const roomId of subscribedRooms) {
-                    ws.unsubscribe(roomId);
-                }
-                states.delete(ws.id);
+            if (!clientState) return;
 
-                const sockets = onlineUsers.get(user.id);
-                if (sockets) {
-                    sockets.delete(ws.id);
-                    if (sockets.size === 0) {
-                        onlineUsers.delete(user.id);
-                        const html = PresencePartial(user.id, false);
-                        for (const roomId of subscribedRooms) {
-                            ws.publish(roomId, html);
-                        }
-                    }
+            const { user, subscribedRooms } = clientState;
+            for (const roomId of subscribedRooms) {
+                ws.unsubscribe(roomId);
+            }
+            states.delete(ws.id);
+
+            const sockets = onlineUsers.get(user.id);
+            if (!sockets) return;
+
+            sockets.delete(ws.id);
+            if (sockets.size === 0) {
+                onlineUsers.delete(user.id);
+                const lastSeenAt = await authService.updateLastSeen(user.id).catch(() => new Date());
+                const html = await PresencePartial(user.id, false, lastSeenAt);
+                for (const roomId of subscribedRooms) {
+                    ws.publish(roomId, html);
                 }
             }
         },

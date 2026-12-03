@@ -17,6 +17,18 @@ function serveEmbeddedAsset(filePath: string, contentType: string) {
     });
 }
 
+const CSP_HEADER = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "connect-src 'self' ws: wss:",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+].join('; ');
+
 export function createApp() {
     return new Elysia({
         cookie: {
@@ -24,6 +36,13 @@ export function createApp() {
             sign: ['session'],
         },
     })
+        .onAfterHandle(({ set }) => {
+            set.headers['X-Content-Type-Options'] = 'nosniff';
+            set.headers['X-Frame-Options'] = 'DENY';
+            set.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin';
+            set.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
+            set.headers['Content-Security-Policy'] = CSP_HEADER;
+        })
         .use(html())
         .get('/public/style.css', () =>
             serveEmbeddedAsset(styleCss, 'text/css; charset=utf-8')

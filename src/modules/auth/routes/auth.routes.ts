@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia';
 import { config } from '../../../config';
 import { logger } from '../../../shared/logger';
+import { authRateLimiter, getClientIp } from '../../../shared/rateLimit';
 import { authService, AuthError } from '../service';
 import { loginBodySchema, registerBodySchema } from '../model';
 import { LoginPage, RegisterView, AuthResponseError } from '../views';
@@ -9,7 +10,16 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
     .get('/login', () => LoginPage())
     .post(
         '/login',
-        async ({ body, set, cookie: { session } }) => {
+        async ({ body, request, set, cookie: { session } }) => {
+            const limit = authRateLimiter.check(`login:${getClientIp(request)}`);
+            if (!limit.allowed) {
+                set.status = 429;
+                set.headers['Retry-After'] = String(limit.retryAfterSeconds);
+                return AuthResponseError(
+                    `Terlalu banyak percobaan masuk. Coba lagi dalam ${limit.retryAfterSeconds} detik.`
+                );
+            }
+
             try {
                 const newSession = await authService.login(body);
 
@@ -44,7 +54,16 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
     .get('/register', () => RegisterView())
     .post(
         '/register',
-        async ({ set, body }) => {
+        async ({ request, set, body }) => {
+            const limit = authRateLimiter.check(`register:${getClientIp(request)}`);
+            if (!limit.allowed) {
+                set.status = 429;
+                set.headers['Retry-After'] = String(limit.retryAfterSeconds);
+                return AuthResponseError(
+                    `Terlalu banyak percobaan pendaftaran. Coba lagi dalam ${limit.retryAfterSeconds} detik.`
+                );
+            }
+
             try {
                 await authService.register(body);
                 set.headers['HX-Redirect'] = '/auth/login';
@@ -67,10 +86,14 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
             },
         }
     )
-    .get('/logout', async ({ cookie: { session }, redirect }) => {
+    .post('/logout', async ({ cookie: { session }, request, set, redirect }) => {
         if (session.value) {
             await authService.logout(session.value as string);
             session.remove();
+        }
+        if (request.headers.get('hx-request') === 'true') {
+            set.headers['HX-Redirect'] = '/auth/login';
+            return '';
         }
         return redirect('/auth/login');
     });

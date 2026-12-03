@@ -25,5 +25,5 @@ trigger: always_on
 ## Isolation, Determinism & Database Tests
 
 - Keep tests deterministic and independent: no shared mutable state across test cases, no real external network calls, and no timing-dependent flakiness.
-- Test Drizzle queries and `service.ts` logic against an isolated test PostgreSQL database (or transaction rollback)—never against production data.
+- Test Drizzle queries and `service.ts` logic against an isolated SQLite test database (default `TEST_DB_URL=:memory:`, migrated automatically from `drizzle/`)—never against production data.
 - Avoid over-mocking: prefer testing real Zod schemas, services, and database queries over mocking core application logic.

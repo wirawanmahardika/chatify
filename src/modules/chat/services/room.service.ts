@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, max, ne } from 'drizzle-orm';
 import {
     db,
     messagesTable,
@@ -10,6 +10,37 @@ import { logger } from '../../../shared/logger';
 import { ChatServiceError } from '../errors';
 import type { RoomWithDetails } from '../model';
 import { contactService } from './contact.service';
+
+export interface MemberReadState {
+    userId: string;
+    lastReadAt: Date;
+}
+
+/**
+ * Batas waktu "sudah dibaca" untuk pesan milik `viewerId`: waktu baca paling awal
+ * dari seluruh anggota lain (DM = lawan bicara, grup = semua anggota sudah membaca).
+ */
+export function computeReadUpTo(states: MemberReadState[], viewerId: string): Date | null {
+    let earliest: Date | null = null;
+    for (const state of states) {
+        if (state.userId === viewerId) continue;
+        if (!earliest || state.lastReadAt.getTime() < earliest.getTime()) {
+            earliest = state.lastReadAt;
+        }
+    }
+    return earliest;
+}
+
+export function buildMessagePreview(msg: {
+    type: 'text' | 'image' | 'file';
+    content: string;
+    deletedAt?: Date | null;
+}): string {
+    if (msg.deletedAt) return '🚫 Pesan telah dihapus';
+    if (msg.type === 'image') return '📷 Gambar';
+    if (msg.type === 'file') return `📎 ${msg.content}`;
+    return msg.content;
+}
 
 export class RoomService {
     async isUserInRoom(userId: string, roomId: string): Promise<boolean> {
@@ -206,11 +237,61 @@ export class RoomService {
             );
     }
 
-    async markRoomAsRead(roomId: string, userId: string): Promise<void> {
+    async getMemberRole(
+        roomId: string,
+        userId: string
+    ): Promise<'owner' | 'admin' | 'member' | null> {
+        const [member] = await db
+            .select({ role: roomMembersTable.role })
+            .from(roomMembersTable)
+            .where(and(eq(roomMembersTable.roomId, roomId), eq(roomMembersTable.userId, userId)))
+            .limit(1);
+        return member?.role ?? null;
+    }
+
+    async getRoomType(roomId: string): Promise<'direct' | 'group' | null> {
+        const [room] = await db
+            .select({ type: roomsTable.type })
+            .from(roomsTable)
+            .where(eq(roomsTable.id, roomId))
+            .limit(1);
+        return room?.type ?? null;
+    }
+
+    async getMemberReadStates(roomId: string): Promise<MemberReadState[]> {
+        return db
+            .select({ userId: roomMembersTable.userId, lastReadAt: roomMembersTable.lastReadAt })
+            .from(roomMembersTable)
+            .where(eq(roomMembersTable.roomId, roomId));
+    }
+
+    async markRoomAsRead(roomId: string, userId: string): Promise<Date> {
+        const now = new Date();
         await db
             .update(roomMembersTable)
-            .set({ lastReadAt: new Date() })
+            .set({ lastReadAt: now })
             .where(and(eq(roomMembersTable.roomId, roomId), eq(roomMembersTable.userId, userId)));
+        return now;
+    }
+
+    async setRoomMuted(roomId: string, userId: string, muted: boolean): Promise<void> {
+        const updated = await db
+            .update(roomMembersTable)
+            .set({ isMuted: muted })
+            .where(and(eq(roomMembersTable.roomId, roomId), eq(roomMembersTable.userId, userId)))
+            .returning({ roomId: roomMembersTable.roomId });
+        if (updated.length === 0) {
+            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini');
+        }
+    }
+
+    async isRoomMuted(roomId: string, userId: string): Promise<boolean> {
+        const [member] = await db
+            .select({ isMuted: roomMembersTable.isMuted })
+            .from(roomMembersTable)
+            .where(and(eq(roomMembersTable.roomId, roomId), eq(roomMembersTable.userId, userId)))
+            .limit(1);
+        return member?.isMuted ?? false;
     }
 
     async getUserRooms(
@@ -224,6 +305,7 @@ export class RoomService {
                 type: roomsTable.type,
                 createdAt: roomsTable.createdAt,
                 lastReadAt: roomMembersTable.lastReadAt,
+                isMuted: roomMembersTable.isMuted,
             })
             .from(roomMembersTable)
             .innerJoin(roomsTable, eq(roomMembersTable.roomId, roomsTable.id))
@@ -260,44 +342,62 @@ export class RoomService {
             }
         }
 
-        const recentMessages = await db
-            .select({
-                roomId: messagesTable.roomId,
-                userId: messagesTable.userId,
-                type: messagesTable.type,
-                content: messagesTable.content,
-                createdAt: messagesTable.createdAt,
-            })
+        // Jumlah pesan belum dibaca dihitung langsung oleh SQLite (tanpa memuat semua pesan).
+        const unreadRows = await db
+            .select({ roomId: messagesTable.roomId, total: count() })
+            .from(messagesTable)
+            .innerJoin(
+                roomMembersTable,
+                and(
+                    eq(roomMembersTable.roomId, messagesTable.roomId),
+                    eq(roomMembersTable.userId, userId)
+                )
+            )
+            .where(
+                and(
+                    ne(messagesTable.userId, userId),
+                    gt(messagesTable.createdAt, roomMembersTable.lastReadAt),
+                    isNull(messagesTable.deletedAt)
+                )
+            )
+            .groupBy(messagesTable.roomId);
+        const unreadCountMap = new Map(unreadRows.map((r) => [r.roomId, r.total]));
+
+        // Hanya pesan terakhir per room yang diambil.
+        const latestIdRows = await db
+            .select({ id: max(messagesTable.id) })
             .from(messagesTable)
             .where(inArray(messagesTable.roomId, roomIds))
-            .orderBy(desc(messagesTable.id));
+            .groupBy(messagesTable.roomId);
+        const latestIds = latestIdRows
+            .map((r) => r.id)
+            .filter((id): id is number => typeof id === 'number');
 
-        const lastReadMap = new Map(userRooms.map((r) => [r.id, r.lastReadAt.getTime()]));
-        const unreadCountMap = new Map<string, number>();
+        const latestMessages =
+            latestIds.length > 0
+                ? await db
+                      .select({
+                          roomId: messagesTable.roomId,
+                          userId: messagesTable.userId,
+                          type: messagesTable.type,
+                          content: messagesTable.content,
+                          deletedAt: messagesTable.deletedAt,
+                          createdAt: messagesTable.createdAt,
+                      })
+                      .from(messagesTable)
+                      .where(inArray(messagesTable.id, latestIds))
+                : [];
+
         const latestMessageMap = new Map<
             string,
             { sender: string; content: string; createdAt: Date }
         >();
-
-        for (const msg of recentMessages) {
-            if (!latestMessageMap.has(msg.roomId)) {
-                const preview =
-                    msg.type === 'image'
-                        ? '📷 Gambar'
-                        : msg.type === 'file'
-                          ? `📎 ${msg.content}`
-                          : msg.content;
-                latestMessageMap.set(msg.roomId, {
-                    sender: msg.userId,
-                    content: preview,
-                    createdAt: msg.createdAt,
-                });
-            }
-
-            const lastRead = lastReadMap.get(msg.roomId) ?? 0;
-            if (msg.userId !== userId && msg.createdAt.getTime() > lastRead) {
-                unreadCountMap.set(msg.roomId, (unreadCountMap.get(msg.roomId) ?? 0) + 1);
-            }
+        for (const msg of latestMessages) {
+            latestMessageMap.set(msg.roomId, {
+                sender: msg.userId,
+                content: buildMessagePreview(msg),
+                createdAt: msg.createdAt,
+            });
         }
 
         const result: RoomWithDetails[] = userRooms.map((room) => {
@@ -312,6 +412,7 @@ export class RoomService {
                 isOpponentOnline: opponent ? onlineUserIds.has(opponent.id) : false,
                 memberCount: memberCountMap.get(room.id) ?? 1,
                 unreadCount: unreadCountMap.get(room.id) ?? 0,
+                isMuted: room.isMuted,
                 lastMessage: latestMessageMap.get(room.id) ?? null,
             };
         });
@@ -347,12 +448,16 @@ export class RoomService {
                 userId: usersTable.id,
                 username: usersTable.username,
                 avatarUrl: usersTable.avatarUrl,
+                lastSeenAt: usersTable.lastSeenAt,
+                lastReadAt: roomMembersTable.lastReadAt,
+                isMuted: roomMembersTable.isMuted,
             })
             .from(roomMembersTable)
             .innerJoin(usersTable, eq(roomMembersTable.userId, usersTable.id))
             .where(eq(roomMembersTable.roomId, roomId));
 
         const opponent = members.find((m) => m.userId !== userId);
+        const self = members.find((m) => m.userId === userId);
 
         return {
             id: room.id,
@@ -361,8 +466,11 @@ export class RoomService {
             opponentId: opponent?.userId ?? '',
             opponentName: opponent?.username ?? '',
             opponentAvatarUrl: opponent?.avatarUrl ?? null,
+            opponentLastSeenAt: opponent?.lastSeenAt ?? null,
             isOpponentOnline: opponent ? onlineUserIds.has(opponent.userId) : false,
             memberCount: members.length,
+            isMuted: self?.isMuted ?? false,
+            readUpTo: computeReadUpTo(members, userId),
         };
     }
 }

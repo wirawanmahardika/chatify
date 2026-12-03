@@ -22,6 +22,7 @@ export const roomWithDetailsSchema = z.object({
     isOpponentOnline: z.boolean(),
     memberCount: z.number(),
     unreadCount: z.number(),
+    isMuted: z.boolean(),
     lastMessage: z
         .object({
             sender: z.string(),
@@ -52,6 +53,51 @@ export const messageWithUserSchema = messageSchema.extend({
 });
 export type MessageWithUser = z.infer<typeof messageWithUserSchema>;
 
+/** Batas waktu pengirim boleh mengedit pesan teks (15 menit). */
+export const MESSAGE_EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+/** Emoji reaksi yang diizinkan (mengikuti pola umum aplikasi chat). */
+export const ALLOWED_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
+export const reactionEmojiSchema = z.enum(ALLOWED_REACTIONS, {
+    error: 'Reaksi tidak didukung',
+});
+export type ReactionEmoji = z.infer<typeof reactionEmojiSchema>;
+
+export const reactionSummarySchema = z.object({
+    emoji: z.string(),
+    userIds: z.array(z.string()),
+});
+export type ReactionSummary = z.infer<typeof reactionSummarySchema>;
+
+export const replyPreviewSchema = z.object({
+    id: z.number(),
+    username: z.string(),
+    type: messageTypeSchema,
+    content: z.string(),
+    isDeleted: z.boolean(),
+});
+export type ReplyPreview = z.infer<typeof replyPreviewSchema>;
+
+/** Pesan lengkap yang siap dirender (balasan, reaksi, status edit/hapus). */
+export const chatMessageSchema = messageWithUserSchema.extend({
+    editedAt: z.date().nullable(),
+    deletedAt: z.date().nullable(),
+    replyTo: replyPreviewSchema.nullable(),
+    reactions: z.array(reactionSummarySchema),
+});
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+
+const optionalPositiveIntSchema = z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? undefined : value),
+    z.coerce.number().int('ID pesan tidak valid').positive('ID pesan tidak valid').optional()
+);
+
+const messageContentSchema = z
+    .string()
+    .trim()
+    .min(1, 'Pesan tidak boleh kosong')
+    .max(1000, 'Pesan maksimal 1000 karakter');
+
 export const sendMessageSchema = z.object({
     roomId: z.string().min(1, 'ID ruang obrolan wajib diisi'),
     content: z
@@ -66,11 +112,8 @@ export const wsIncomingMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('chatting'),
         roomId: z.string().min(1, 'ID ruang obrolan wajib diisi'),
-        message: z
-            .string()
-            .trim()
-            .min(1, 'Pesan tidak boleh kosong')
-            .max(1000, 'Pesan maksimal 1000 karakter'),
+        message: messageContentSchema,
+        replyToId: optionalPositiveIntSchema,
     }),
     z.object({
         type: z.literal('typing'),
@@ -115,7 +158,25 @@ export const uploadFilenameParamsSchema = z.object({
 });
 
 export const messagesQuerySchema = z.object({
-    beforeDate: z.coerce.date().optional(),
+    beforeId: optionalPositiveIntSchema,
+});
+
+export const messageParamsSchema = z.object({
+    messageId: z.coerce.number().int('ID pesan tidak valid').positive('ID pesan tidak valid'),
+});
+
+export const editMessageBodySchema = z.object({
+    content: messageContentSchema,
+});
+export type EditMessageBody = z.infer<typeof editMessageBodySchema>;
+
+export const reactionBodySchema = z.object({
+    emoji: reactionEmojiSchema,
+});
+export type ReactionBody = z.infer<typeof reactionBodySchema>;
+
+export const searchMessagesQuerySchema = z.object({
+    q: z.string().trim().max(100, 'Kata kunci pencarian terlalu panjang').default(''),
 });
 
 export const friendshipStatusSchema = z.enum(['pending', 'accepted', 'rejected', 'blocked']);

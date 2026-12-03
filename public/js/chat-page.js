@@ -12,14 +12,15 @@ document.body.addEventListener('htmx:ws:after:message:outgoing', () => {
         sendTypingState(input.dataset.roomId, false);
         input.value = '';
     }
+    clearReplyTarget();
 });
 
 document.body.addEventListener('htmx:ws:after:message:incoming', () => {
-    scrollToBottom();
-
     const wsMessages = document.querySelectorAll('[data-ws-msg="true"]');
     const latest = wsMessages[wsMessages.length - 1];
     if (!latest) return;
+
+    scrollToBottom();
 
     latest.removeAttribute('data-ws-msg');
     const roomId = latest.dataset.roomId;
@@ -35,7 +36,43 @@ document.body.addEventListener('htmx:ws:after:message:incoming', () => {
     }
 
     incrementUnreadBadge(roomId);
-    showMessageToast(sender, preview);
+    if (!isRoomMuted(roomId)) {
+        showMessageToast(sender, preview);
+    }
+});
+
+document.body.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const replyBtn = target.closest('[data-reply-id]');
+    if (replyBtn instanceof HTMLElement) {
+        setReplyTarget(
+            replyBtn.dataset.replyId || '',
+            replyBtn.dataset.replyUser || 'Pengguna',
+            replyBtn.dataset.replyPreview || ''
+        );
+        return;
+    }
+
+    if (target.closest('#reply-cancel-btn')) {
+        clearReplyTarget();
+        return;
+    }
+
+    const jumpBtn = target.closest('[data-jump-msg-id]');
+    if (jumpBtn instanceof HTMLElement) {
+        const msgId = jumpBtn.dataset.jumpMsgId;
+        if (!msgId) return;
+        const el = document.getElementById(`msg-${msgId}`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.add('ring-2', 'ring-primary', 'rounded-2xl');
+            setTimeout(() => {
+                el.classList.remove('ring-2', 'ring-primary', 'rounded-2xl');
+            }, 1500);
+        }
+    }
 });
 
 document.body.addEventListener('input', (event) => {
@@ -51,6 +88,37 @@ document.body.addEventListener('input', (event) => {
         sendTypingState(roomId, false);
     }, 2000);
 });
+
+function setReplyTarget(messageId, username, preview) {
+    const hiddenInput = document.getElementById('reply-to-id');
+    const previewBar = document.getElementById('reply-preview');
+    const userEl = document.getElementById('reply-preview-user');
+    const textEl = document.getElementById('reply-preview-text');
+    const msgInput = document.getElementById('input-message');
+    if (!hiddenInput || !previewBar || !userEl || !textEl) return;
+
+    hiddenInput.value = messageId;
+    userEl.textContent = username;
+    textEl.textContent = preview;
+    previewBar.classList.remove('hidden');
+    if (msgInput) msgInput.focus();
+}
+
+function clearReplyTarget() {
+    const hiddenInput = document.getElementById('reply-to-id');
+    const previewBar = document.getElementById('reply-preview');
+    if (hiddenInput) hiddenInput.value = '';
+    if (previewBar) previewBar.classList.add('hidden');
+}
+
+function isRoomMuted(roomId) {
+    const badge = document.getElementById(`room-muted-${roomId}`);
+    if (badge && badge.dataset.muted !== undefined) {
+        return badge.dataset.muted === 'true';
+    }
+    const item = document.getElementById(`room-item-${roomId}`);
+    return item?.dataset?.muted === 'true';
+}
 
 function sendTypingState(roomId, isTyping) {
     if (!roomId || !activeWsConnection) return;
@@ -128,4 +196,16 @@ function formatChatTime(dateInput) {
     });
 
     return `${dateStr} ${timeStr}`;
+}
+
+function formatLastSeen(dateInput) {
+    if (!dateInput) return 'Offline';
+    const date = new Date(dateInput);
+    const diffMs = Date.now() - date.getTime();
+    if (diffMs < 60_000) return 'Terakhir dilihat baru saja';
+    if (diffMs < 3_600_000) {
+        const mins = Math.floor(diffMs / 60_000);
+        return `Terakhir dilihat ${mins} menit lalu`;
+    }
+    return `Terakhir dilihat ${formatChatTime(date)}`;
 }

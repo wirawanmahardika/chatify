@@ -69,26 +69,28 @@ export const ChatPage = ({
 
                             <div class="flex items-center gap-1">
                                 <ThemeToggleButton class="md:hidden" />
-                                <a
-                                    href="/auth/logout"
-                                    class="btn btn-ghost btn-square btn-sm rounded-xl text-error/80 hover:text-error hover:bg-error/10 md:hidden"
-                                    title="Logout"
-                                >
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke-width="1.75"
-                                        stroke="currentColor"
-                                        class="w-4 h-4"
+                                <form method="POST" action="/auth/logout" class="md:hidden">
+                                    <button
+                                        type="submit"
+                                        class="btn btn-ghost btn-square btn-sm rounded-xl text-error/80 hover:text-error hover:bg-error/10"
+                                        title="Logout"
                                     >
-                                        <path
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                            d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
-                                        />
-                                    </svg>
-                                </a>
+                                        <svg
+                                            xmlns="http://www.w3.org/2000/svg"
+                                            fill="none"
+                                            viewBox="0 0 24 24"
+                                            stroke-width="1.75"
+                                            stroke="currentColor"
+                                            class="w-4 h-4"
+                                        >
+                                            <path
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
+                                            />
+                                        </svg>
+                                    </button>
+                                </form>
                             </div>
                         </div>
 
@@ -179,6 +181,8 @@ export const ChatPage = ({
                                     return (
                                         <button
                                             type="button"
+                                            id={`room-item-${room.id}`}
+                                            data-muted={room.isMuted ? 'true' : 'false'}
                                             hx-get={`/room/${room.id}`}
                                             hx-target="#chat-panel"
                                             hx-swap="outerHTML"
@@ -211,6 +215,13 @@ export const ChatPage = ({
                                                             </span>
                                                         )}
                                                         <span class="truncate">{title}</span>
+                                                        <span
+                                                            id={`room-muted-${room.id}`}
+                                                            class={`text-[10px] text-base-content/45 shrink-0 ${room.isMuted ? '' : 'hidden'}`}
+                                                            title="Notifikasi dibisukan"
+                                                        >
+                                                            🔇
+                                                        </span>
                                                     </h3>
                                                     <span
                                                         id={`unread-badge-${room.id}`}

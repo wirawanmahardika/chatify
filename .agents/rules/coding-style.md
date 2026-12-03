@@ -17,13 +17,14 @@ trigger: always_on
 - For HTMX-triggered redirects on form/action endpoints, set `set.headers['HX-Redirect'] = '...'`; for standard navigation redirects, use Elysia's `redirect(...)`.
 - Return user-facing validation and error messages in **Indonesian**.
 
-## Database (PostgreSQL & Drizzle ORM)
+## Database (SQLite & Drizzle ORM)
 
-- Use **PostgreSQL** with Drizzle ORM (`drizzle-orm/pg-core` tables and PostgreSQL client in `src/shared/db.ts`); do not use SQLite.
+- Use **SQLite** via Bun's built-in `bun:sqlite` driver with Drizzle ORM (`drizzle-orm/sqlite-core` tables in `src/shared/schema.ts`, `drizzle-orm/bun-sqlite` client in `src/shared/db.ts`); do not introduce PostgreSQL or other database servers.
+- Keep SQLite pragmas enabled (`foreign_keys = ON`, `journal_mode = WAL`, `busy_timeout`) and use `db.transaction(...)` for multi-statement writes.
 - Always import `db` and table definitions (`*Table`) from `src/shared/db.ts`.
 - Keep all Drizzle queries inside `service.ts` files, not inside route handlers (`index.ts`) or JSX views (`views.tsx`).
 - Pair `drizzle-orm` with **Zod** validations (e.g., `drizzle-zod` or Zod schemas aligned with database tables) whenever possible.
-- When modifying `src/shared/db.ts`, update/generate Drizzle migrations in `drizzle/` rather than altering the database manually.
+- When modifying `src/shared/schema.ts`, generate Drizzle migrations in `drizzle/` (`bun run db:generate`) rather than altering the database manually.
 
 ## Views & Frontend (JSX, HTMX v4, Alpine.js, Tailwind, DaisyUI)
 

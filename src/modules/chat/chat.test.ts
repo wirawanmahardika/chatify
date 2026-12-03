@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'bun:test';
 import {
     db,
     friendshipsTable,
+    messageReactionsTable,
     messagesTable,
     roomMembersTable,
     roomsTable,
@@ -13,6 +14,8 @@ import { authService } from '../auth/service';
 import {
     addFriendshipBodySchema,
     createGroupBodySchema,
+    editMessageBodySchema,
+    reactionBodySchema,
     sendMessageSchema,
     wsIncomingMessageSchema,
 } from './model';
@@ -20,6 +23,7 @@ import { chatService, ChatServiceError } from './service';
 
 describe('Chat Module', () => {
     beforeEach(async () => {
+        await db.delete(messageReactionsTable);
         await db.delete(messagesTable);
         await db.delete(roomMembersTable);
         await db.delete(roomsTable);
@@ -225,12 +229,9 @@ describe('Chat Module', () => {
             expect(roomRes.status).toBe(403);
 
             const messagesRes = await app.handle(
-                new Request(
-                    `http://localhost/messages/${roomId}?beforeDate=${encodeURIComponent(new Date(Date.now() + 60000).toISOString())}`,
-                    {
-                        headers: { Cookie: cookieHeader },
-                    }
-                )
+                new Request(`http://localhost/messages/${roomId}?beforeId=999`, {
+                    headers: { Cookie: cookieHeader },
+                })
             );
             expect(messagesRes.status).toBe(403);
         });
@@ -324,6 +325,158 @@ describe('Chat Module', () => {
                 })
             );
             expect(eveDownload.status).toBe(403);
+        });
+
+        it('mendukung balas, edit, hapus, reaksi emoji, pencarian pesan, mute, dan pagination cursor ID', async () => {
+            expect(reactionBodySchema.safeParse({ emoji: '👍' }).success).toBe(true);
+            expect(reactionBodySchema.safeParse({ emoji: '💀' }).success).toBe(false);
+            expect(editMessageBodySchema.safeParse({ content: '   ' }).success).toBe(false);
+
+            const userA = await authService.register({ username: 'feat_a', password: 'password123' });
+            const userB = await authService.register({ username: 'feat_b', password: 'password123' });
+            await authService.register({ username: 'feat_eve', password: 'password123' });
+
+            const roomId = await chatService.getOrCreateDirectRoom(userA.id, userB.id);
+            const firstMsg = await chatService.createMessage({
+                roomId,
+                userId: userA.id,
+                content: 'Halo pertama',
+            });
+            const replyMsg = await chatService.createMessage({
+                roomId,
+                userId: userB.id,
+                content: 'Balasan untuk halo',
+                replyToId: firstMsg.id,
+            });
+
+            const loaded = await chatService.getChatMessages(roomId, { limit: 10 });
+            expect(loaded).toHaveLength(2);
+            expect(loaded[1].replyTo?.id).toBe(firstMsg.id);
+            expect(loaded[1].replyTo?.content).toBe('Halo pertama');
+
+            // Cursor pagination berbasis beforeId
+            const older = await chatService.getChatMessages(roomId, {
+                limit: 10,
+                beforeId: replyMsg.id,
+            });
+            expect(older.map((m) => m.id)).toEqual([firstMsg.id]);
+
+            const app = createApp();
+            const loginA = await app.handle(
+                new Request('http://localhost/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: 'feat_a', password: 'password123' }),
+                })
+            );
+            const cookieA = loginA.headers.get('set-cookie')!;
+
+            const loginEve = await app.handle(
+                new Request('http://localhost/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: 'feat_eve', password: 'password123' }),
+                })
+            );
+            const cookieEve = loginEve.headers.get('set-cookie')!;
+
+            // Edit pesan sendiri berhasil, non-pemilik ditolak
+            const editRes = await app.handle(
+                new Request(`http://localhost/message/${firstMsg.id}`, {
+                    method: 'PATCH',
+                    headers: { Cookie: cookieA, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content: 'Halo pertama (revisi)' }),
+                })
+            );
+            expect(editRes.status).toBe(200);
+            const editHtml = await editRes.text();
+            expect(editHtml).toContain('Halo pertama (revisi)');
+            expect(editHtml).toContain('(diedit)');
+
+            const eveEditRes = await app.handle(
+                new Request(`http://localhost/message/${firstMsg.id}`, {
+                    method: 'PATCH',
+                    headers: { Cookie: cookieEve, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content: 'Diretas' }),
+                })
+            );
+            expect(eveEditRes.status).toBe(403);
+
+            // Reaksi emoji toggle
+            const reactOn = await app.handle(
+                new Request(`http://localhost/message/${replyMsg.id}/react`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieA, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ emoji: '👍' }),
+                })
+            );
+            expect(reactOn.status).toBe(200);
+            expect(await reactOn.text()).toContain('👍');
+
+            const afterReact = await chatService.getChatMessageById(replyMsg.id);
+            expect(afterReact?.reactions).toEqual([{ emoji: '👍', userIds: [userA.id] }]);
+
+            // Toggle ulang emoji sama → terhapus
+            await chatService.toggleReaction(replyMsg.id, userA.id, '👍');
+            const afterUnreact = await chatService.getChatMessageById(replyMsg.id);
+            expect(afterUnreact?.reactions).toEqual([]);
+
+            // Pencarian pesan di dalam room & Anti-IDOR
+            const searchRes = await app.handle(
+                new Request(`http://localhost/room/${roomId}/search?q=revisi`, {
+                    headers: { Cookie: cookieA },
+                })
+            );
+            expect(searchRes.status).toBe(200);
+            expect(await searchRes.text()).toContain('Halo pertama (revisi)');
+
+            const eveSearchRes = await app.handle(
+                new Request(`http://localhost/room/${roomId}/search?q=revisi`, {
+                    headers: { Cookie: cookieEve },
+                })
+            );
+            expect(eveSearchRes.status).toBe(403);
+
+            // Mute room
+            const muteRes = await app.handle(
+                new Request(`http://localhost/room/${roomId}/mute`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieA },
+                })
+            );
+            expect(muteRes.status).toBe(200);
+            const roomsA = await chatService.getUserRooms(userA.id);
+            expect(roomsA[0].isMuted).toBe(true);
+
+            // Hapus pesan (soft delete)
+            const delRes = await app.handle(
+                new Request(`http://localhost/message/${firstMsg.id}`, {
+                    method: 'DELETE',
+                    headers: { Cookie: cookieA },
+                })
+            );
+            expect(delRes.status).toBe(200);
+            expect(await delRes.text()).toContain('Pesan telah dihapus');
+
+            // Upload non-gambar menyertakan Content-Disposition: attachment
+            const txtForm = new FormData();
+            txtForm.append('file', new File(['halo teks'], 'catatan.txt', { type: 'text/plain' }));
+            const txtUploadRes = await app.handle(
+                new Request(`http://localhost/room/${roomId}/upload`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieA },
+                    body: txtForm,
+                })
+            );
+            expect(txtUploadRes.status).toBe(204);
+            const latest = await chatService.getRoomHistory(roomId, 1);
+            const txtDownload = await app.handle(
+                new Request(`http://localhost${latest[0].attachmentUrl}`, {
+                    headers: { Cookie: cookieA },
+                })
+            );
+            expect(txtDownload.status).toBe(200);
+            expect(txtDownload.headers.get('Content-Disposition')).toContain('attachment');
         });
     });
 });
