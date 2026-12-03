@@ -1,9 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { config } from '../config';
+import { loadEmbeddedMigrations } from './migrations.macro' with { type: 'macro' };
 
 export * from './schema';
 
@@ -22,6 +23,5 @@ if (dbPath !== ':memory:') {
 
 export const db = drizzle({ client: sqlite });
 
-if (config.NODE_ENV === 'test' || dbPath === ':memory:') {
-    migrate(db, { migrationsFolder: join(process.cwd(), 'drizzle') });
-}
+const embeddedMigrations = loadEmbeddedMigrations();
+migrate(db, embeddedMigrations);
