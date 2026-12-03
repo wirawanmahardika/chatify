@@ -25,7 +25,7 @@ export const ContactsPage = ({
     const scripts: Scripts = {
         alpine: true,
         htmx: true,
-        customScript: [{ src: '/public/js/chat-page.js', defer: true }],
+        customScript: [{ src: '/public/js/chat-client.js', defer: true }],
     };
     const totalRequests = incomingRequests.length + outgoingRequests.length;
 

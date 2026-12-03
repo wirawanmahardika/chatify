@@ -24,7 +24,7 @@ export const ChatPage = ({
         htmxWebSocket: true,
         customScript: [
             { src: '/public/js/e2ee.js', defer: true },
-            { src: '/public/js/chat-page.js', defer: true },
+            { src: '/public/js/chat-client.js', defer: true },
         ],
     };
 
