@@ -59,19 +59,14 @@ chatify/
 │   ├── app.ts                    # Konfigurasi Elysia app, static assets, & registrasi modul
 │   ├── config.ts                 # Validasi environment variables menggunakan Zod
 │   ├── index.ts                  # Entrypoint server
-│   ├── shared/                   # Koneksi DB, logger, generator ID, layout, & komponen UI bersama
+│   ├── infra/                    # Infrastruktur teknis: SQLite/Drizzle DB, seed, S3 storage, logger, rate limiter
+│   ├── shared/                   # Utilitas murni (UUIDv7/friendCode), layout, & komponen UI bersama
 │   └── modules/
-│       ├── auth/                 # Autentikasi, sesi, profil, & manajemen avatar
-│       │   ├── routes/           # auth.routes.ts, profile.routes.ts
-│       │   ├── views/            # auth-pages.tsx, profile-page.tsx
-│       │   ├── index.ts, model.ts, service.ts, views.tsx, auth.test.ts
-│       └── chat/                 # Obrolan real-time, grup, lampiran, & kontak
-│           ├── routes/           # room.routes.ts, contact.routes.ts, ws.routes.ts
-│           ├── services/         # contact.service.ts, room.service.ts, message.service.ts
-│           ├── views/            # chat-workspace.tsx, chat-panel.tsx, contacts.tsx, invite-and-group.tsx
-│           ├── errors.ts, presence.ts, session.ts
-│           ├── index.ts, model.ts, service.ts, views.tsx, chat.test.ts
-├── compose.yaml                  # Konfigurasi PostgreSQL 17 untuk development
+│       ├── auth/                 # Autentikasi (login, registrasi, logout) & sessionPlugin
+│       ├── profile/              # Profil pengguna, foto avatar (S3), last seen, & kode pertemanan
+│       ├── contacts/             # Daftar kontak, pencarian, permintaan pertemanan, blokir, & undangan
+│       └── chat/                 # Obrolan real-time, grup, balas/edit/hapus/reaksi, lampiran, & WebSocket
+├── biome.json                    # Konfigurasi linter & formatter Biome
 └── package.json
 ```
 
@@ -79,66 +74,50 @@ chatify/
 
 ## Cara Menjalankan Proyek
 
-### Opsi A — One-Command Docker Compose (Direkomendasikan untuk Coding)
-Cukup jalankan satu perintah untuk menyalakan PostgreSQL 17, menyinkronkan skema Drizzle, mengisi data awal (*seed*), dan menjalankan server dengan *hot-reload*:
-```bash
-docker compose up -d
-```
-Aplikasi langsung dapat diakses di `http://localhost:3000` dengan akun demo bawaan:
-- Username: `alice`, `bob`, atau `charlie` | Password: `password123`
-
-Untuk berhenti coding (tanpa menghapus data database):
-```bash
-docker compose down
-```
-
-### Opsi B — Menjalankan Secara Lokal dengan Bun
-
-#### 1. Prasyarat
+### 1. Prasyarat
 - **Bun** (v1.3+ direkomendasikan)
-- **Docker & Docker Compose** (atau PostgreSQL 17 lokal)
+- **S3-Compatible Object Storage** (AWS S3, Cloudflare R2, MinIO, dll.) untuk avatar & lampiran
 
 ### 2. Instalasi Dependensi
 ```bash
 bun install
 ```
 
-### 3. Menjalankan Database PostgreSQL
-Proyek telah menyediakan `compose.yaml` untuk menjalankan PostgreSQL 17 pada port `5433`:
-```bash
-docker compose up -d
-```
-
-### 4. Konfigurasi Environment (Opsional untuk Development)
-Secara default, `src/config.ts` sudah menyediakan konfigurasi development yang langsung cocok dengan `compose.yaml`. Untuk kustomisasi atau lingkungan produksi, buat file `.env` dengan variabel berikut:
+### 3. Konfigurasi Environment
+Salin `.env.example` menjadi `.env` lalu lengkapi kredensial S3 dan konfigurasi yang diperlukan:
 
 | Variabel | Deskripsi | Default (Development) |
 | :--- | :--- | :--- |
 | `NODE_ENV` | Mode aplikasi (`development`, `production`, `test`) | `development` |
 | `PORT` | Port server HTTP/WebSocket | `3000` |
-| `DB_URL` | Connection string PostgreSQL utama (**wajib saat `production`**) | `postgres://chatify:chatify_dev_password@localhost:5433/chatify` |
-| `TEST_DB_URL` | Connection string PostgreSQL khusus pengujian | `postgres://chatify:chatify_dev_password@localhost:5433/chatify_test` |
+| `DB_URL` | Lokasi file SQLite utama (**wajib saat `production`**) | `./data/chatify.db` |
+| `TEST_DB_URL` | Lokasi database SQLite khusus pengujian | `:memory:` |
 | `COOKIE_SECRET` | Kunci penandatanganan cookie sesi, min. 32 karakter (**wajib saat `production`**) | *(dev secret bawaan)* |
-| `S3_ENDPOINT` | Endpoint S3-compatible object storage (AWS S3, Cloudflare R2, MinIO, dll.) | *(opsional, fallback lokal)* |
+| `S3_ENDPOINT` | Endpoint S3-compatible object storage (**wajib saat non-`test`**) | *(wajib diisi)* |
 | `S3_REGION` | Region bucket S3 | `us-east-1` |
-| `S3_BUCKET` | Nama bucket S3 untuk menyimpan avatar & lampiran chat | *(opsional)* |
-| `S3_ACCESS_KEY_ID` | Access Key ID untuk S3 storage | *(opsional)* |
-| `S3_SECRET_ACCESS_KEY` | Secret Access Key untuk S3 storage | *(opsional)* |
+| `S3_BUCKET` | Nama bucket S3 untuk menyimpan avatar & lampiran chat (**wajib saat non-`test`**) | *(wajib diisi)* |
+| `S3_ACCESS_KEY_ID` | Access Key ID untuk S3 storage (**wajib saat non-`test`**) | *(wajib diisi)* |
+| `S3_SECRET_ACCESS_KEY` | Secret Access Key untuk S3 storage (**wajib saat non-`test`**) | *(wajib diisi)* |
 
-### 5. Migrasi Database & Build CSS
-Jalankan migrasi skema Drizzle ke database dan kompilasi Tailwind CSS:
+### 4. Migrasi Database, Seed (Opsional), & Build CSS
 ```bash
-bunx drizzle-kit migrate
+bun run db:migrate
+bun run db:seed
 bun run build
 ```
 
-### 6. Menjalankan Server Development
+### 5. Menjalankan Server Development
 ```bash
 bun run dev
 ```
 Server akan berjalan di `http://localhost:3000`. Jika mengubah class Tailwind pada file `.tsx`, jalankan watcher CSS di terminal terpisah:
 ```bash
 bun run tailwind
+```
+
+### 6. Pemeriksaan Kualitas Kode & Pengujian
+```bash
+bun run check
 ```
 
 ---

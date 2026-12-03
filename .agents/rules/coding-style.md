@@ -40,4 +40,4 @@ trigger: always_on
 
 - Use a lightweight shared logger wrapper in `src/infra/logger.ts` instead of calling `console.log`, `console.warn`, or `console.error` directly across modules.
 - Include structured context fields (e.g., `module`, `userId`, `roomId`, `error`) and appropriate log levels (`debug`, `info`, `warn`, `error`), gating verbose `debug` logs based on `config.NODE_ENV`.
-- Emit structured JSON logs to `stdout`/`stderr` only (12-Factor style, collected by systemd/journald or Docker)—do not write log files to disk.
+- Emit structured JSON logs to `stdout`/`stderr` only (12-Factor style, collected by systemd/journald)—do not write log files to disk.

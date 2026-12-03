@@ -32,7 +32,7 @@ This project follows a **feature-based modular monolith architecture** centered 
 - Reserve `src/infra/` for technical infrastructure and I/O adapters shared across features:
   - `db.ts` & `schema.ts` — SQLite (`bun:sqlite`) + Drizzle ORM client and schema definitions.
   - `seed.ts` — Development database seeding script.
-  - `storage.ts` — Local / S3-compatible object storage adapter.
+  - `storage.ts` — S3-compatible object storage adapter (with in-memory store for `test`).
   - `logger.ts` — Structured application logger.
   - `rateLimit.ts` — Request & WebSocket rate limiter.
 

@@ -44,9 +44,6 @@ yarn-error.log*
 package-lock.json
 **/*.bun
 
-storage/*
-uploads/
-logs/
 data/
 *.db
 *.db-wal

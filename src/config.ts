@@ -17,6 +17,37 @@ const envSchema = z
         S3_SECRET_ACCESS_KEY: z.string().optional(),
     })
     .superRefine((data, ctx) => {
+        if (data.NODE_ENV !== 'test') {
+            if (!data.S3_ENDPOINT?.trim()) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['S3_ENDPOINT'],
+                    message: 'S3_ENDPOINT wajib diisi',
+                });
+            }
+            if (!data.S3_BUCKET?.trim()) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['S3_BUCKET'],
+                    message: 'S3_BUCKET wajib diisi',
+                });
+            }
+            if (!data.S3_ACCESS_KEY_ID?.trim()) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['S3_ACCESS_KEY_ID'],
+                    message: 'S3_ACCESS_KEY_ID wajib diisi',
+                });
+            }
+            if (!data.S3_SECRET_ACCESS_KEY?.trim()) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['S3_SECRET_ACCESS_KEY'],
+                    message: 'S3_SECRET_ACCESS_KEY wajib diisi',
+                });
+            }
+        }
+
         if (data.NODE_ENV === 'production') {
             if (!data.DB_URL) {
                 ctx.addIssue({
@@ -32,54 +63,9 @@ const envSchema = z
                     message: 'COOKIE_SECRET wajib diisi minimal 32 karakter saat production',
                 });
             }
-
-            const s3Fields = [
-                data.S3_ENDPOINT,
-                data.S3_BUCKET,
-                data.S3_ACCESS_KEY_ID,
-                data.S3_SECRET_ACCESS_KEY,
-            ];
-            const hasAnyS3 = s3Fields.some((val) => Boolean(val && val.trim().length > 0));
-            if (hasAnyS3) {
-                if (!data.S3_ENDPOINT?.trim()) {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['S3_ENDPOINT'],
-                        message: 'S3_ENDPOINT wajib diisi jika menggunakan S3 storage',
-                    });
-                }
-                if (!data.S3_BUCKET?.trim()) {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['S3_BUCKET'],
-                        message: 'S3_BUCKET wajib diisi jika menggunakan S3 storage',
-                    });
-                }
-                if (!data.S3_ACCESS_KEY_ID?.trim()) {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['S3_ACCESS_KEY_ID'],
-                        message: 'S3_ACCESS_KEY_ID wajib diisi jika menggunakan S3 storage',
-                    });
-                }
-                if (!data.S3_SECRET_ACCESS_KEY?.trim()) {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['S3_SECRET_ACCESS_KEY'],
-                        message: 'S3_SECRET_ACCESS_KEY wajib diisi jika menggunakan S3 storage',
-                    });
-                }
-            }
         }
     })
     .transform((data) => {
-        const s3Enabled = Boolean(
-            data.S3_ENDPOINT?.trim() &&
-                data.S3_BUCKET?.trim() &&
-                data.S3_ACCESS_KEY_ID?.trim() &&
-                data.S3_SECRET_ACCESS_KEY?.trim()
-        );
-
         return {
             NODE_ENV: data.NODE_ENV,
             PORT: data.PORT,
@@ -91,7 +77,6 @@ const envSchema = z
             S3_BUCKET: data.S3_BUCKET?.trim() || undefined,
             S3_ACCESS_KEY_ID: data.S3_ACCESS_KEY_ID?.trim() || undefined,
             S3_SECRET_ACCESS_KEY: data.S3_SECRET_ACCESS_KEY?.trim() || undefined,
-            S3_ENABLED: s3Enabled,
         };
     });
 

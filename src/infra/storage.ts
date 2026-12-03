@@ -1,26 +1,24 @@
-import { mkdirSync, unlinkSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
 import { S3Client } from 'bun';
 import { config } from '../config';
 import { logger } from './logger';
 
-const LOCAL_ROOT = join(process.cwd(), 'storage');
-
-function createS3Client(): S3Client | null {
-    if (config.NODE_ENV === 'test' || !config.S3_ENABLED) {
-        return null;
-    }
-
-    return new S3Client({
-        endpoint: config.S3_ENDPOINT,
-        region: config.S3_REGION,
-        bucket: config.S3_BUCKET,
-        accessKeyId: config.S3_ACCESS_KEY_ID,
-        secretAccessKey: config.S3_SECRET_ACCESS_KEY,
-    });
+interface MemoryObject {
+    bytes: Uint8Array;
+    type: string;
 }
 
-const s3Client = createS3Client();
+const isTestEnv = config.NODE_ENV === 'test';
+const memoryStore = new Map<string, MemoryObject>();
+
+const s3Client = isTestEnv
+    ? null
+    : new S3Client({
+          endpoint: config.S3_ENDPOINT,
+          region: config.S3_REGION,
+          bucket: config.S3_BUCKET,
+          accessKeyId: config.S3_ACCESS_KEY_ID,
+          secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+      });
 
 if (s3Client) {
     logger.info('Menggunakan S3-compatible object storage', {
@@ -29,34 +27,18 @@ if (s3Client) {
         bucket: config.S3_BUCKET,
         region: config.S3_REGION,
     });
-} else {
-    logger.debug('Menggunakan penyimpanan file lokal', {
-        module: 'storage',
-        root: LOCAL_ROOT,
-    });
-}
-
-function resolveLocalPath(key: string): string {
-    const cleanKey = normalize(key).replace(/^(\.\.(\/|\\|$))+/, '');
-    return join(LOCAL_ROOT, cleanKey);
 }
 
 export const storage = {
-    isS3Active(): boolean {
-        return s3Client !== null;
-    },
-
     async upload(key: string, file: File): Promise<void> {
+        const contentType = file.type || 'application/octet-stream';
         if (s3Client) {
-            await s3Client.write(key, file, {
-                type: file.type || 'application/octet-stream',
-            });
+            await s3Client.write(key, file, { type: contentType });
             return;
         }
 
-        const localPath = resolveLocalPath(key);
-        mkdirSync(dirname(localPath), { recursive: true });
-        await Bun.write(localPath, file);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        memoryStore.set(key, { bytes, type: contentType });
     },
 
     async getResponse(key: string, options?: { cacheControl?: string }): Promise<Response | null> {
@@ -75,19 +57,17 @@ export const storage = {
             return new Response(s3File.stream(), { headers });
         }
 
-        const localFile = Bun.file(resolveLocalPath(key));
-        if (!(await localFile.exists())) {
+        const item = memoryStore.get(key);
+        if (!item) {
             return null;
         }
-
-        const headers: Record<string, string> = {};
-        if (localFile.type) {
-            headers['Content-Type'] = localFile.type;
-        }
+        const headers: Record<string, string> = {
+            'Content-Type': item.type,
+        };
         if (options?.cacheControl) {
             headers['Cache-Control'] = options.cacheControl;
         }
-        return new Response(localFile, { headers });
+        return new Response(item.bytes.slice(), { headers });
     },
 
     async remove(key: string): Promise<void> {
@@ -98,10 +78,6 @@ export const storage = {
             return;
         }
 
-        try {
-            unlinkSync(resolveLocalPath(key));
-        } catch {
-            // Ignore if file already missing
-        }
+        memoryStore.delete(key);
     },
 };
