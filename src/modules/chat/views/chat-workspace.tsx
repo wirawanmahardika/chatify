@@ -32,7 +32,7 @@ export const ChatPage = ({
         <Layout title="Obrolan" script={scripts}>
             <div
                 x-data="{ activeRoomId: null, roomSearch: '', groupInfoOpen: false }"
-                class="bg-base-100 h-screen flex flex-col md:flex-row overflow-hidden text-base-content"
+                class="bg-base-100 h-dvh flex flex-col md:flex-row overflow-hidden text-base-content"
             >
                 <div
                     hx-ws:connect="/ws"
@@ -43,7 +43,7 @@ export const ChatPage = ({
                     {/* Left Sidebar - Conversations */}
                     <aside class="w-full md:w-80 lg:w-85 border-r border-base-300/80 flex flex-col bg-base-200/40 shrink-0 h-full pb-16 md:pb-0">
                         {/* User Mini Profile Header */}
-                        <div class="px-4 py-3.5 border-b border-base-300/80 flex justify-between items-center bg-base-200/60">
+                        <div class="px-4 py-3.5 border-b border-base-300/80 flex justify-between items-center gap-2 bg-base-200/60">
                             <div class="flex items-center gap-3 min-w-0">
                                 <div class="relative shrink-0">
                                     <UserAvatar
@@ -70,7 +70,7 @@ export const ChatPage = ({
                                 </div>
                             </div>
 
-                            <div class="flex items-center gap-1">
+                            <div class="flex items-center gap-1 shrink-0">
                                 <ThemeToggleButton class="md:hidden" />
                                 <form method="POST" action="/auth/logout" class="md:hidden">
                                     <button
@@ -99,11 +99,11 @@ export const ChatPage = ({
 
                         {/* Section Title & Quick Actions */}
                         <div class="px-4 pt-3.5 pb-2.5 space-y-2.5">
-                            <div class="flex justify-between items-center">
-                                <span class="text-[11px] font-bold uppercase tracking-wider text-base-content/50">
+                            <div class="flex justify-between items-center gap-2">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-base-content/50 truncate">
                                     Percakapan ({userRooms.length})
                                 </span>
-                                <div class="flex items-center gap-1.5">
+                                <div class="flex items-center gap-1.5 shrink-0">
                                     <button
                                         type="button"
                                         onclick="create_group_modal.showModal()"
@@ -368,7 +368,7 @@ export const ChatPage = ({
 
             {/* Modal - New Chat Selection */}
             <dialog id="new_chat_modal" class="modal">
-                <div class="modal-box bg-base-200 border border-base-300 rounded-2xl shadow-2xl">
+                <div class="modal-box bg-base-200 border border-base-300 rounded-2xl shadow-2xl p-4 sm:p-6">
                     <div class="flex items-center justify-between mb-4">
                         <h3 class="font-bold text-base">Mulai Obrolan Langsung</h3>
                         <form method="dialog">
@@ -391,7 +391,7 @@ export const ChatPage = ({
                                 <form
                                     method="POST"
                                     action="/direct"
-                                    class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/70 hover:bg-base-100 border border-base-300/70 transition"
+                                    class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-base-100/70 hover:bg-base-100 border border-base-300/70 transition"
                                 >
                                     <input type="hidden" name="targetUserId" value={u.id} />
                                     <div class="flex items-center gap-3 min-w-0">
@@ -402,7 +402,10 @@ export const ChatPage = ({
                                             {u.username}
                                         </span>
                                     </div>
-                                    <button type="submit" class="btn btn-primary btn-xs rounded-lg">
+                                    <button
+                                        type="submit"
+                                        class="btn btn-primary btn-xs rounded-lg shrink-0"
+                                    >
                                         Kirim Pesan
                                     </button>
                                 </form>
@@ -424,7 +427,7 @@ export const ChatPage = ({
 
             {/* Modal - Create Group */}
             <dialog id="create_group_modal" class="modal">
-                <div class="modal-box bg-base-200 border border-base-300 rounded-2xl shadow-2xl">
+                <div class="modal-box bg-base-200 border border-base-300 rounded-2xl shadow-2xl p-4 sm:p-6">
                     <div class="flex items-center justify-between mb-4">
                         <h3 class="font-bold text-base">Buat Grup Baru</h3>
                         <button
@@ -557,7 +560,10 @@ export const ChatPage = ({
                 </div>
             </div>
 
-            <div id="toast-container" class="toast toast-end toast-top z-50"></div>
+            <div
+                id="toast-container"
+                class="toast toast-end toast-top z-50 max-w-full px-3 sm:px-4"
+            ></div>
         </Layout>
     );
 };

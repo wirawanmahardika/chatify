@@ -16,7 +16,7 @@ function AuthShell({ title, children }: { title: string; children?: Children }) 
             <div class="pointer-events-none fixed bottom-0 right-0 w-95 h-95 rounded-full bg-accent/10 blur-[120px]"></div>
 
             {/* Top bar */}
-            <header class="relative z-10 flex items-center justify-between px-6 py-4 max-w-6xl mx-auto">
+            <header class="relative z-10 flex items-center justify-between px-4 sm:px-6 py-4 max-w-6xl mx-auto">
                 <a href="/" class="flex items-center gap-2.5 group">
                     <div class="w-9 h-9 rounded-xl bg-linear-to-br from-primary to-accent text-primary-content flex items-center justify-center shadow-lg shadow-primary/25 group-hover:scale-105 transition-transform">
                         <svg
@@ -277,7 +277,7 @@ export const AuthResponseError = (msg: string) => {
                     d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"
                 />
             </svg>
-            <span class="font-medium">{msg}</span>
+            <span class="font-medium wrap-break-word">{msg}</span>
         </div>
     );
 };

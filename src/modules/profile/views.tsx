@@ -41,7 +41,7 @@ export function ActiveSessionsList({
 
     return (
         <div id="active-sessions-list" class="space-y-3">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-xs text-base-content/60">
                     Total {sessions.length} sesi aktif pada akun Anda
                 </p>
@@ -63,19 +63,19 @@ export function ActiveSessionsList({
                 {sessions.map((sess) => {
                     const isCurrent = sess.id === currentSessionId;
                     return (
-                        <div class="rounded-xl bg-base-100/80 border border-base-300/70 p-3.5 flex items-center justify-between gap-3">
-                            <div class="min-w-0 space-y-0.5">
-                                <div class="flex items-center gap-2">
+                        <div class="rounded-xl bg-base-100/80 border border-base-300/70 p-3.5 flex items-start sm:items-center justify-between gap-2.5">
+                            <div class="min-w-0 flex-1 space-y-0.5">
+                                <div class="flex items-center gap-2 min-w-0">
                                     <p class="text-sm font-semibold truncate">
                                         {formatUserAgent(sess.userAgent)}
                                     </p>
                                     {isCurrent && (
-                                        <span class="badge badge-success badge-xs rounded-md font-medium">
+                                        <span class="badge badge-success badge-xs rounded-md font-medium shrink-0 whitespace-nowrap">
                                             Sesi Ini
                                         </span>
                                     )}
                                 </div>
-                                <p class="text-xs text-base-content/60">
+                                <p class="text-xs text-base-content/60 wrap-break-word">
                                     IP: {sess.ipAddress || 'Tidak diketahui'} • Aktif:{' '}
                                     {new Date(sess.lastActiveAt).toLocaleString('id-ID', {
                                         dateStyle: 'medium',
@@ -126,19 +126,21 @@ export function ProfilePage({
 
     return (
         <Layout title="Profil Saya" script={scripts}>
-            <div class="bg-base-100 h-screen flex flex-col md:flex-row overflow-hidden text-base-content">
+            <div class="bg-base-100 h-dvh flex flex-col md:flex-row overflow-hidden text-base-content">
                 <DesktopNavigation />
 
                 <div class="flex-1 flex flex-col h-full overflow-y-auto custom-scrollbar pb-20 md:pb-0">
                     {/* Top Header */}
-                    <header class="sticky top-0 z-10 px-5 md:px-8 py-4 border-b border-base-300/80 bg-base-100/80 backdrop-blur-md flex justify-between items-center">
-                        <div>
-                            <h1 class="text-lg font-bold tracking-tight">Profil & Pengaturan</h1>
+                    <header class="sticky top-0 z-10 px-4 md:px-8 py-3.5 md:py-4 border-b border-base-300/80 bg-base-100/80 backdrop-blur-md flex justify-between items-center gap-3">
+                        <div class="min-w-0">
+                            <h1 class="text-lg font-bold tracking-tight truncate">
+                                Profil & Pengaturan
+                            </h1>
                             <p class="text-xs text-base-content/60">
                                 Kelola identitas akun, status, keamanan, dan sesi Anda
                             </p>
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-2 shrink-0">
                             <ThemeToggleButton class="md:hidden" />
                             <form method="POST" action="/auth/logout">
                                 <button
@@ -170,7 +172,7 @@ export function ProfilePage({
                         <div id="avatar-alert"></div>
 
                         {/* Hero Card */}
-                        <div class="relative overflow-hidden rounded-2xl bg-base-200/70 border border-base-300/80 p-6 flex flex-col sm:flex-row items-center gap-6 text-center sm:text-left">
+                        <div class="relative overflow-hidden rounded-2xl bg-base-200/70 border border-base-300/80 p-4 sm:p-6 flex flex-col sm:flex-row items-center gap-4 sm:gap-6 text-center sm:text-left">
                             <div class="pointer-events-none absolute -top-20 -right-20 w-60 h-60 rounded-full bg-primary/15 blur-3xl"></div>
 
                             <div class="relative shrink-0">
@@ -187,13 +189,15 @@ export function ProfilePage({
                                 ></span>
                             </div>
 
-                            <div class="space-y-2.5 flex-1 min-w-0 relative">
+                            <div class="space-y-2.5 flex-1 min-w-0 w-full relative">
                                 <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                                    <h2 class="text-2xl font-bold truncate">{displayLabel}</h2>
-                                    <span class="badge badge-ghost badge-sm font-mono rounded-lg">
+                                    <h2 class="text-xl sm:text-2xl font-bold truncate max-w-full">
+                                        {displayLabel}
+                                    </h2>
+                                    <span class="badge badge-ghost badge-sm font-mono rounded-lg max-w-full truncate whitespace-nowrap">
                                         @{user.username}
                                     </span>
-                                    <span class="badge badge-primary badge-sm font-medium rounded-lg">
+                                    <span class="badge badge-primary badge-sm font-medium rounded-lg shrink-0 whitespace-nowrap">
                                         {presence.label}
                                     </span>
                                 </div>
@@ -280,7 +284,7 @@ export function ProfilePage({
                         </div>
 
                         {/* Edit Profile & Status */}
-                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-6 space-y-5">
+                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-4 sm:p-6 space-y-5">
                             <div class="flex items-center justify-between pb-3 border-b border-base-300/80">
                                 <h3 class="text-sm font-bold uppercase tracking-wider text-base-content/70">
                                     Identitas & Status Publik
@@ -391,7 +395,7 @@ export function ProfilePage({
                                     </textarea>
                                 </label>
 
-                                <div class="flex items-center justify-between pt-1">
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                                     <span class="text-xs text-base-content/50">
                                         Bergabung:{' '}
                                         {new Date(user.createdAt).toLocaleDateString('id-ID', {
@@ -400,7 +404,10 @@ export function ProfilePage({
                                             day: 'numeric',
                                         })}
                                     </span>
-                                    <button type="submit" class="btn btn-primary btn-sm rounded-xl">
+                                    <button
+                                        type="submit"
+                                        class="btn btn-primary btn-sm rounded-xl w-full sm:w-auto"
+                                    >
                                         Simpan Perubahan
                                     </button>
                                 </div>
@@ -408,7 +415,7 @@ export function ProfilePage({
                         </div>
 
                         {/* Security: Change Password */}
-                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-6 space-y-5">
+                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-4 sm:p-6 space-y-5">
                             <div class="flex items-center justify-between pb-3 border-b border-base-300/80">
                                 <h3 class="text-sm font-bold uppercase tracking-wider text-base-content/70">
                                     Keamanan Kata Sandi
@@ -461,7 +468,10 @@ export function ProfilePage({
                                     </label>
                                 </div>
                                 <div class="flex justify-end">
-                                    <button type="submit" class="btn btn-outline btn-sm rounded-xl">
+                                    <button
+                                        type="submit"
+                                        class="btn btn-outline btn-sm rounded-xl w-full sm:w-auto"
+                                    >
                                         Ubah Kata Sandi
                                     </button>
                                 </div>
@@ -469,9 +479,9 @@ export function ProfilePage({
                         </div>
 
                         {/* E2EE Key Backup & Recovery */}
-                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-6 space-y-5">
-                            <div class="flex items-center justify-between gap-2 pb-3 border-b border-base-300/80">
-                                <div>
+                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-4 sm:p-6 space-y-5">
+                            <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 pb-3 border-b border-base-300/80">
+                                <div class="min-w-0">
                                     <h3 class="text-sm font-bold uppercase tracking-wider text-base-content/70">
                                         Cadangan Kunci E2EE (Zero-Knowledge)
                                     </h3>
@@ -481,7 +491,7 @@ export function ProfilePage({
                                     </p>
                                 </div>
                                 <span
-                                    class={`badge badge-sm rounded-lg shrink-0 ${user.encryptedPrivateKey ? 'badge-success' : 'badge-ghost'}`}
+                                    class={`badge badge-sm rounded-lg self-start shrink-0 whitespace-nowrap ${user.encryptedPrivateKey ? 'badge-success' : 'badge-ghost'}`}
                                 >
                                     {user.encryptedPrivateKey
                                         ? 'Cadangan Aktif'
@@ -521,7 +531,10 @@ export function ProfilePage({
                                     </label>
                                 </div>
                                 <div class="flex justify-end">
-                                    <button type="submit" class="btn btn-primary btn-sm rounded-xl">
+                                    <button
+                                        type="submit"
+                                        class="btn btn-primary btn-sm rounded-xl w-full sm:w-auto"
+                                    >
                                         Simpan Cadangan Kunci
                                     </button>
                                 </div>
@@ -572,7 +585,7 @@ export function ProfilePage({
                         </div>
 
                         {/* Active Sessions */}
-                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-6 space-y-4">
+                        <div class="rounded-2xl bg-base-200/50 border border-base-300/80 p-4 sm:p-6 space-y-4">
                             <div class="flex items-center justify-between pb-3 border-b border-base-300/80">
                                 <h3 class="text-sm font-bold uppercase tracking-wider text-base-content/70">
                                     Perangkat & Sesi Aktif
@@ -609,18 +622,18 @@ export function ProfilePage({
                                     hx-target="#delete-account-alert"
                                     hx-confirm="Yakin ingin menonaktifkan akun Anda? Anda tidak dapat masuk kembali setelah ini."
                                     {...HTMX_ERROR_SWAP}
-                                    class="flex items-center gap-2"
+                                    class="flex flex-col sm:flex-row sm:items-center gap-2"
                                 >
                                     <input
                                         type="password"
                                         name="password"
                                         placeholder="Konfirmasi kata sandi"
                                         required
-                                        class="input input-bordered input-xs flex-1 rounded-lg bg-base-100"
+                                        class="input input-bordered input-sm sm:input-xs w-full sm:flex-1 min-w-0 rounded-lg bg-base-100"
                                     />
                                     <button
                                         type="submit"
-                                        class="btn btn-error btn-xs btn-outline rounded-lg shrink-0"
+                                        class="btn btn-error btn-sm sm:btn-xs btn-outline rounded-lg w-full sm:w-auto shrink-0"
                                     >
                                         Nonaktifkan
                                     </button>

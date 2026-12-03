@@ -33,14 +33,14 @@ export const ContactsPage = ({
         <Layout title="Kelola Kontak" script={scripts}>
             <div
                 x-data="{ search: '', activeTab: 'contacts' }"
-                class="bg-base-100 h-screen flex flex-col md:flex-row overflow-hidden text-base-content"
+                class="bg-base-100 h-dvh flex flex-col md:flex-row overflow-hidden text-base-content"
             >
                 <DesktopNavigation />
 
                 {/* Left Sidebar - Contacts & Requests */}
                 <aside class="w-full md:w-80 lg:w-90 border-r border-base-300/80 flex flex-col bg-base-200/40 shrink-0 h-full pb-16 md:pb-0">
                     {/* User Header */}
-                    <div class="px-4 py-3.5 border-b border-base-300/80 flex justify-between items-center bg-base-200/60">
+                    <div class="px-4 py-3.5 border-b border-base-300/80 flex justify-between items-center gap-2 bg-base-200/60">
                         <div class="flex items-center gap-3 min-w-0">
                             <UserAvatar
                                 username={user.username}
@@ -63,7 +63,7 @@ export const ContactsPage = ({
                             </div>
                         </div>
 
-                        <div class="flex items-center gap-1">
+                        <div class="flex items-center gap-1 shrink-0">
                             <ThemeToggleButton class="md:hidden" />
                             <button
                                 type="button"
@@ -96,7 +96,7 @@ export const ContactsPage = ({
                                 type="button"
                                 x-on:click="activeTab = 'contacts'"
                                 x-bind:class="activeTab === 'contacts' ? 'bg-base-100 text-base-content shadow-sm' : 'text-base-content/60 hover:text-base-content'"
-                                class="py-1.5 px-2 rounded-lg text-xs font-semibold transition cursor-pointer"
+                                class="py-1.5 px-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap truncate min-w-0"
                             >
                                 Kontak ({contacts.length})
                             </button>
@@ -104,11 +104,11 @@ export const ContactsPage = ({
                                 type="button"
                                 x-on:click="activeTab = 'requests'"
                                 x-bind:class="activeTab === 'requests' ? 'bg-base-100 text-base-content shadow-sm' : 'text-base-content/60 hover:text-base-content'"
-                                class="py-1.5 px-2 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1"
+                                class="py-1.5 px-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap min-w-0"
                             >
-                                <span>Minta</span>
+                                <span class="truncate">Minta</span>
                                 {totalRequests > 0 && (
-                                    <span class="px-1.5 rounded-full bg-error text-error-content text-[10px] font-bold">
+                                    <span class="px-1.5 rounded-full bg-error text-error-content text-[10px] font-bold shrink-0">
                                         {totalRequests}
                                     </span>
                                 )}
@@ -117,7 +117,7 @@ export const ContactsPage = ({
                                 type="button"
                                 x-on:click="activeTab = 'blocked'"
                                 x-bind:class="activeTab === 'blocked' ? 'bg-base-100 text-base-content shadow-sm' : 'text-base-content/60 hover:text-base-content'"
-                                class="py-1.5 px-2 rounded-lg text-xs font-semibold transition cursor-pointer"
+                                class="py-1.5 px-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap truncate min-w-0"
                             >
                                 Blokir ({blockedUsers.length})
                             </button>
@@ -164,7 +164,7 @@ export const ContactsPage = ({
                             contacts.map((contact) => (
                                 <div
                                     x-show={`!search || '${contact.username}'.toLowerCase().includes(search.toLowerCase()) || '${contact.friendCode}'.toLowerCase().includes(search.toLowerCase())`}
-                                    class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/50 hover:bg-base-100 border border-transparent hover:border-base-300/80 transition w-full"
+                                    class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-base-100/50 hover:bg-base-100 border border-transparent hover:border-base-300/80 transition w-full"
                                 >
                                     <div class="flex items-center gap-3 min-w-0">
                                         <UserAvatar
@@ -260,7 +260,7 @@ export const ContactsPage = ({
                                         {incomingRequests.map((req) => (
                                             <div
                                                 x-show={`!search || '${req.username}'.toLowerCase().includes(search.toLowerCase()) || '${req.friendCode}'.toLowerCase().includes(search.toLowerCase())`}
-                                                class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/60 border border-base-300/70 gap-2"
+                                                class="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 rounded-xl bg-base-100/60 border border-base-300/70 gap-2.5"
                                             >
                                                 <div class="flex items-center gap-2.5 min-w-0">
                                                     <UserAvatar
@@ -278,7 +278,7 @@ export const ContactsPage = ({
                                                         </span>
                                                     </div>
                                                 </div>
-                                                <div class="flex items-center gap-1 shrink-0">
+                                                <div class="flex items-center justify-end gap-1.5 shrink-0">
                                                     <button
                                                         type="button"
                                                         class="btn btn-success btn-xs rounded-lg text-white"
@@ -483,7 +483,7 @@ export const ContactsPage = ({
 
             {/* Modal - Search User & Invite Link */}
             <dialog id="add_contact_modal" class="modal">
-                <div class="modal-box bg-base-200 border border-base-300 rounded-2xl shadow-2xl space-y-4">
+                <div class="modal-box bg-base-200 border border-base-300 rounded-2xl shadow-2xl p-4 sm:p-6 space-y-4">
                     <div class="flex items-center justify-between">
                         <h3 class="font-bold text-base">Tambah Teman</h3>
                         <button
@@ -528,7 +528,7 @@ export const ContactsPage = ({
                         class="flex items-center justify-between gap-2 bg-base-100/80 border border-base-300/80 p-3 rounded-xl"
                         x-data={`{ invitePath: '/contact/invite/${user.friendCode}', copied: false }`}
                     >
-                        <div class="truncate text-xs">
+                        <div class="min-w-0 flex-1 text-xs">
                             <p class="font-semibold">Link Undangan Anda</p>
                             <p
                                 class="text-base-content/60 font-mono truncate mt-0.5"
@@ -576,7 +576,7 @@ export function ContactList({ contacts }: { contacts: RequestFriendship[] }) {
                 contacts.map((contact) => (
                     <div
                         x-show={`!search || '${contact.username}'.toLowerCase().includes(search.toLowerCase()) || '${contact.oppositeId}'.includes(search)`}
-                        class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/60 border border-base-300/70 transition w-full"
+                        class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-xl bg-base-100/60 border border-base-300/70 transition w-full"
                     >
                         <div class="flex items-center gap-2.5 min-w-0">
                             <UserAvatar
@@ -592,7 +592,7 @@ export function ContactList({ contacts }: { contacts: RequestFriendship[] }) {
                                 </span>
                             </div>
                         </div>
-                        <div class="flex items-center gap-1 shrink-0">
+                        <div class="flex items-center justify-end gap-1.5 shrink-0">
                             <button
                                 type="button"
                                 class="btn btn-success btn-xs rounded-lg text-white"
@@ -639,7 +639,7 @@ export function SearchUserResults({
     return (
         <div class="space-y-1.5">
             {results.map((item) => (
-                <div class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/80 border border-base-300/70">
+                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-base-100/80 border border-base-300/70">
                     <div class="flex items-center gap-2.5 min-w-0">
                         <UserAvatar
                             username={item.username}
@@ -667,7 +667,9 @@ export function SearchUserResults({
                         </button>
                     )}
                     {item.relationStatus === 'pending_outgoing' && (
-                        <span class="badge badge-ghost badge-sm rounded-lg">Menunggu</span>
+                        <span class="badge badge-ghost badge-sm rounded-lg shrink-0 whitespace-nowrap">
+                            Menunggu
+                        </span>
                     )}
                     {item.relationStatus === 'pending_incoming' && (
                         <button
@@ -680,7 +682,7 @@ export function SearchUserResults({
                         </button>
                     )}
                     {item.relationStatus === 'accepted' && (
-                        <span class="badge badge-success badge-sm rounded-lg text-white">
+                        <span class="badge badge-success badge-sm rounded-lg text-white shrink-0 whitespace-nowrap">
                             Berteman
                         </span>
                     )}

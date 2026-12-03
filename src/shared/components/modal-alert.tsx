@@ -40,7 +40,7 @@ export function ModalAlert({ status, msg }: { msg: string; status: 'success' | '
                         />
                     </svg>
                 )}
-                <span class="text-xs font-semibold leading-snug">{msg}</span>
+                <span class="text-xs font-semibold leading-snug wrap-break-word">{msg}</span>
             </div>
             <button
                 type="button"

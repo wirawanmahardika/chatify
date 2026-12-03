@@ -23,22 +23,23 @@ export const PresencePartial = (userId: string, isOnline: boolean, lastSeenAt?: 
             <span
                 id={`presence-panel-${userId}`}
                 hx-swap-oob="outerHTML"
-                class={`text-[11px] flex items-center gap-1.5 mt-0.5 ${isOnline ? 'text-success' : 'text-base-content/50'}`}
+                class={`text-[11px] flex items-center gap-1.5 mt-0.5 min-w-0 ${isOnline ? 'text-success' : 'text-base-content/50'}`}
             >
                 <span
-                    class={`w-1.5 h-1.5 rounded-full inline-block ${isOnline ? 'bg-success' : 'bg-base-content/40'}`}
+                    class={`w-1.5 h-1.5 rounded-full inline-block shrink-0 ${isOnline ? 'bg-success' : 'bg-base-content/40'}`}
                 ></span>
                 {isOnline ? (
-                    'Online'
+                    <span class="truncate">Online</span>
                 ) : lastSeenAt ? (
                     <span
+                        class="truncate"
                         x-data={`{ time: '${lastSeenAt.toISOString()}' }`}
                         x-text="formatLastSeen(time)"
                     >
                         Offline
                     </span>
                 ) : (
-                    'Offline'
+                    <span class="truncate">Offline</span>
                 )}
             </span>
         </>
@@ -166,11 +167,11 @@ export const ChatPanel = ({
             id="chat-panel"
             x-ref="chatPanel"
             x-data="{ searchOpen: false }"
-            class="flex-1 flex flex-col h-full bg-base-100 overflow-hidden w-full fixed inset-0 z-20 md:static"
+            class="flex-1 flex flex-col h-dvh md:h-full bg-base-100 overflow-hidden w-full fixed inset-0 z-20 md:static"
         >
             {/* Chat Header */}
-            <header class="px-4 py-3 bg-base-200/70 backdrop-blur-md border-b border-base-300/80 flex justify-between items-center z-10 shrink-0 gap-2">
-                <div class="flex items-center gap-3 min-w-0">
+            <header class="px-2.5 sm:px-4 py-2.5 sm:py-3 bg-base-200/70 backdrop-blur-md border-b border-base-300/80 flex justify-between items-center z-10 shrink-0 gap-2">
+                <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                     <button
                         type="button"
                         x-on:click="$refs.chatPanel.innerHTML = ''; activeRoomId = null; groupInfoOpen = false; window.__activeRoomId = null;"
@@ -210,22 +211,23 @@ export const ChatPanel = ({
                         ) : (
                             <span
                                 id={`presence-panel-${room.opponentId}`}
-                                class={`text-[11px] flex items-center gap-1.5 mt-0.5 ${room.isOpponentOnline ? 'text-success' : 'text-base-content/50'}`}
+                                class={`text-[11px] flex items-center gap-1.5 mt-0.5 min-w-0 ${room.isOpponentOnline ? 'text-success' : 'text-base-content/50'}`}
                             >
                                 <span
-                                    class={`w-1.5 h-1.5 rounded-full inline-block ${room.isOpponentOnline ? 'bg-success' : 'bg-base-content/40'}`}
+                                    class={`w-1.5 h-1.5 rounded-full inline-block shrink-0 ${room.isOpponentOnline ? 'bg-success' : 'bg-base-content/40'}`}
                                 ></span>
                                 {room.isOpponentOnline ? (
-                                    'Online'
+                                    <span class="truncate">Online</span>
                                 ) : room.opponentLastSeenAt ? (
                                     <span
+                                        class="truncate"
                                         x-data={`{ time: '${room.opponentLastSeenAt.toISOString()}' }`}
                                         x-text="formatLastSeen(time)"
                                     >
                                         Offline
                                     </span>
                                 ) : (
-                                    'Offline'
+                                    <span class="truncate">Offline</span>
                                 )}
                             </span>
                         )}
@@ -379,8 +381,9 @@ export const ChatPanel = ({
             </div>
 
             {/* Message Composer */}
-            <div class="px-4 py-3 bg-base-200/50 border-t border-base-300/80 flex gap-2 items-center shrink-0">
+            <div class="px-2.5 sm:px-4 py-2.5 sm:py-3 bg-base-200/50 border-t border-base-300/80 flex gap-2 items-center shrink-0">
                 <form
+                    class="shrink-0"
                     hx-post={`/room/${room.id}/upload`}
                     hx-encoding="multipart/form-data"
                     hx-target="#upload-alert"
@@ -421,7 +424,7 @@ export const ChatPanel = ({
                     </label>
                 </form>
 
-                <form id="form" class="flex-1 flex gap-2 items-center" hx-ws:send>
+                <form id="form" class="flex-1 min-w-0 flex gap-2 items-center" hx-ws:send>
                     <input type="hidden" name="type" value="chatting" />
                     <input type="hidden" name="roomId" value={room.id} />
                     <input id="reply-to-id" type="hidden" name="replyToId" value="" />
@@ -430,14 +433,14 @@ export const ChatPanel = ({
                         type="text"
                         name="message"
                         data-room-id={room.id}
-                        class="input bg-base-100 border-base-300 focus:border-primary focus:outline-none flex-1 rounded-xl text-sm"
+                        class="input bg-base-100 border-base-300 focus:border-primary focus:outline-none flex-1 min-w-0 w-full rounded-xl text-sm"
                         autocomplete="off"
                         required
                         placeholder="Tulis pesan..."
                     />
                     <button
                         type="submit"
-                        class="btn btn-primary rounded-xl px-4 sm:px-5 shadow-md shadow-primary/20 gap-1.5"
+                        class="btn btn-primary rounded-xl px-3 sm:px-5 shadow-md shadow-primary/20 gap-1.5 shrink-0"
                     >
                         <svg
                             xmlns="http://www.w3.org/2000/svg"

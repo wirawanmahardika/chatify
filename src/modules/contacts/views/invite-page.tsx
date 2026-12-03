@@ -56,8 +56,8 @@ export function InvitePage({
                                 size="lg"
                                 variant="gradient"
                             />
-                            <div>
-                                <h2 class="text-xl font-bold">{target.username}</h2>
+                            <div class="max-w-full">
+                                <h2 class="text-xl font-bold wrap-break-word">{target.username}</h2>
                                 <p class="text-xs font-mono text-base-content/60 mt-0.5">
                                     Kode: {target.friendCode}
                                 </p>
@@ -77,7 +77,7 @@ export function InvitePage({
                                 </button>
                             )}
                             {target.relationStatus === 'pending_outgoing' && (
-                                <span class="badge badge-ghost rounded-lg py-3 px-4">
+                                <span class="badge badge-ghost rounded-lg h-auto min-h-9 py-2 px-4 text-xs text-center whitespace-normal leading-snug">
                                     Permintaan pertemanan sudah dikirim
                                 </span>
                             )}

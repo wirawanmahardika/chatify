@@ -53,7 +53,7 @@ function renderMessageContent(
                 <img
                     src={attachmentUrl}
                     alt={attachmentName || content}
-                    class="max-w-xs max-h-64 rounded-xl object-cover border border-base-300/50"
+                    class="max-w-full sm:max-w-xs max-h-64 rounded-xl object-cover border border-base-300/50"
                     loading="lazy"
                 />
             </a>
@@ -69,7 +69,7 @@ function renderMessageContent(
                     data-e2e-attachment-url={attachmentUrl}
                     data-e2e-attachment-type="file"
                     data-e2e-room={roomId}
-                    class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-black/10 hover:bg-black/20 transition font-medium text-xs cursor-pointer text-left"
+                    class="flex items-center gap-2.5 max-w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-black/10 hover:bg-black/20 transition font-medium text-xs cursor-pointer text-left"
                 >
                     <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -86,7 +86,7 @@ function renderMessageContent(
                         />
                     </svg>
                     <span
-                        class="truncate max-w-52 underline"
+                        class="truncate max-w-48 sm:max-w-52 underline"
                         data-msg-body="true"
                         data-e2e-cipher={isE2ECiphertext(labelCipher) ? labelCipher : undefined}
                         data-e2e-room={roomId}
@@ -100,7 +100,7 @@ function renderMessageContent(
             <a
                 href={attachmentUrl}
                 download={attachmentName || content}
-                class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-black/10 hover:bg-black/20 transition font-medium text-xs"
+                class="flex items-center gap-2.5 max-w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-black/10 hover:bg-black/20 transition font-medium text-xs"
             >
                 <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -116,7 +116,9 @@ function renderMessageContent(
                         d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13"
                     />
                 </svg>
-                <span class="truncate max-w-52 underline">{attachmentName || content}</span>
+                <span class="truncate max-w-48 sm:max-w-52 underline">
+                    {attachmentName || content}
+                </span>
             </a>
         );
     }
@@ -201,10 +203,14 @@ export const MessageItem = ({
             </span>
 
             <div
-                class={`flex items-center gap-1.5 max-w-full ${isSelf ? 'flex-row-reverse' : 'flex-row'}`}
+                class={`flex flex-col sm:flex-row gap-1 sm:gap-1.5 max-w-full ${
+                    isSelf
+                        ? 'items-end sm:flex-row-reverse sm:items-center'
+                        : 'items-start sm:flex-row sm:items-center'
+                }`}
             >
                 <div
-                    class={`max-w-[80vw] sm:max-w-md px-3.5 py-2.5 text-sm leading-relaxed shadow-sm ${
+                    class={`max-w-[85%] sm:max-w-md px-3.5 py-2.5 text-sm leading-relaxed shadow-sm ${
                         isSelf
                             ? 'bg-primary text-primary-content rounded-2xl rounded-br-sm shadow-primary/15'
                             : 'bg-base-200 border border-base-300/80 text-base-content rounded-2xl rounded-bl-sm'
@@ -262,7 +268,7 @@ export const MessageItem = ({
                 </div>
 
                 {!isDeleted && (
-                    <div class="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0">
+                    <div class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0">
                         <button
                             type="button"
                             data-reply-id={String(message.id)}
@@ -274,7 +280,9 @@ export const MessageItem = ({
                             ↩
                         </button>
 
-                        <div class={`dropdown ${isSelf ? 'dropdown-left' : 'dropdown-right'}`}>
+                        <div
+                            class={`dropdown dropdown-top ${isSelf ? 'dropdown-end' : 'dropdown-start'}`}
+                        >
                             <button
                                 type="button"
                                 tabindex="0"

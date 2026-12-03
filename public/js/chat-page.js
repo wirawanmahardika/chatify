@@ -159,7 +159,8 @@ function showMessageToast(sender, preview) {
     if (!container) return;
 
     const toast = document.createElement('div');
-    toast.className = 'alert alert-info shadow-lg text-sm max-w-xs';
+    toast.className =
+        'alert alert-info shadow-lg text-sm max-w-[calc(100vw-2rem)] sm:max-w-xs wrap-break-word';
     const textSpan = document.createElement('span');
     textSpan.textContent = `${sender}: ${preview}`;
     toast.appendChild(textSpan);

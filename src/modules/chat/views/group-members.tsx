@@ -35,7 +35,7 @@ export function GroupMembersModalContent({
                 >
                     <select
                         name="userId"
-                        class="select select-bordered bg-base-100 select-sm flex-1 rounded-xl text-xs"
+                        class="select select-bordered bg-base-100 select-sm flex-1 min-w-0 rounded-xl text-xs"
                         required
                     >
                         <option value="" disabled selected>
@@ -45,7 +45,7 @@ export function GroupMembersModalContent({
                             <option value={c.id}>{c.username}</option>
                         ))}
                     </select>
-                    <button type="submit" class="btn btn-primary btn-sm rounded-xl">
+                    <button type="submit" class="btn btn-primary btn-sm rounded-xl shrink-0">
                         Tambah
                     </button>
                 </form>
@@ -53,7 +53,7 @@ export function GroupMembersModalContent({
 
             <div class="space-y-1.5">
                 {members.map((m) => (
-                    <div class="flex items-center justify-between p-2.5 rounded-xl bg-base-100/70 border border-base-300/70">
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-base-100/70 border border-base-300/70">
                         <div class="flex items-center gap-2.5 min-w-0">
                             <UserAvatar
                                 username={m.username}

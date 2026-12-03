@@ -80,6 +80,21 @@
     .font-mono {
         font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
+
+    [x-cloak] {
+        display: none !important;
+    }
+}
+
+@layer components {
+    /* Prevent DaisyUI v5 fixed-height badges from overflowing when text wraps on narrow screens */
+    .badge {
+        height: auto;
+        min-height: var(--size);
+        padding-block: 0.125rem;
+        line-height: 1.25;
+        max-width: 100%;
+    }
 }
 
 /* Custom slim scrollbar */
