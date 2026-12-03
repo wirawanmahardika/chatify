@@ -324,7 +324,7 @@ export const ChatPanel = ({
 
             {/* Chat Window */}
             <div
-                id={'chat-' + room.id}
+                id={`chat-${room.id}`}
                 class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-3.5 bg-base-100 custom-scrollbar"
                 chat-window
             >

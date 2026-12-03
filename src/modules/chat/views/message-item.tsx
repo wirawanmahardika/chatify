@@ -461,7 +461,7 @@ export const ChatPartial = ({
 
     return (
         <>
-            <div id={'chat-' + message.roomId} hx-swap-oob="beforeend">
+            <div id={`chat-${message.roomId}`} hx-swap-oob="beforeend">
                 <MessageItem
                     message={message}
                     currentUserId={currentUserId}
