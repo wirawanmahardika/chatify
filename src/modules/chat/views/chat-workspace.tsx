@@ -1,4 +1,5 @@
 import { Html } from '@elysiajs/html';
+import { config } from '../../../config';
 import { UserAvatar } from '../../../shared/components/avatar';
 import {
     DesktopNavigation,
@@ -13,10 +14,12 @@ export const ChatPage = ({
     userRooms,
     user,
     availableUsers,
+    wsUrl = config.WS_URL ?? '/ws',
 }: {
     user: User;
     userRooms: RoomWithDetails[];
     availableUsers: { id: string; username: string }[];
+    wsUrl?: string;
 }) => {
     const scripts: Scripts = {
         alpine: true,
@@ -35,7 +38,7 @@ export const ChatPage = ({
                 class="bg-base-100 h-dvh flex flex-col md:flex-row overflow-hidden text-base-content"
             >
                 <div
-                    hx-ws:connect="/ws"
+                    hx-ws:connect={wsUrl}
                     class="flex-1 flex flex-col md:flex-row h-full overflow-hidden relative"
                 >
                     <DesktopNavigation />

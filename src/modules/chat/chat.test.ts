@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
-import { createApp } from '../../app';
+import { buildCspHeader, createApp } from '../../app';
+import { envSchema } from '../../config';
 import {
     db,
     friendshipsTable,
@@ -20,6 +21,7 @@ import {
     wsIncomingMessageSchema,
 } from './model';
 import { ChatServiceError, chatService } from './service';
+import { ChatPage } from './views';
 
 describe('Chat Module', () => {
     beforeEach(async () => {
@@ -895,6 +897,84 @@ describe('Chat Module', () => {
             ).text();
             expect(homeHtml).toContain('data-e2ee-reset-btn="true"');
             expect(roomHtml).toContain('data-msg-body="true"');
+        });
+    });
+
+    describe('WebSocket Security (WSS in Production)', () => {
+        const baseProdEnv = {
+            NODE_ENV: 'production',
+            DB_URL: './data/prod.db',
+            COOKIE_SECRET: 'production-cookie-secret-key-min-32-chars',
+            S3_ENDPOINT: 'https://s3.ap-southeast-1.amazonaws.com',
+            S3_BUCKET: 'chatify-prod',
+            S3_ACCESS_KEY_ID: 'key',
+            S3_SECRET_ACCESS_KEY: 'secret',
+        };
+
+        it('CSP hanya mengizinkan wss: pada production dan tetap mengizinkan ws: wss: di development', () => {
+            const prodCsp = buildCspHeader('production');
+            expect(prodCsp).toContain("connect-src 'self' wss:");
+            expect(prodCsp).not.toContain(' ws:');
+
+            const devCsp = buildCspHeader('development');
+            expect(devCsp).toContain("connect-src 'self' ws: wss:");
+        });
+
+        it('envSchema menolak WS_URL non-wss pada production dan menerima wss:// yang valid', () => {
+            const wsInProd = envSchema.safeParse({
+                ...baseProdEnv,
+                WS_URL: 'ws://chat.example.com/ws',
+            });
+            expect(wsInProd.success).toBe(false);
+            if (!wsInProd.success) {
+                expect(wsInProd.error.issues[0]?.message).toContain('wss://');
+            }
+
+            const invalidScheme = envSchema.safeParse({
+                ...baseProdEnv,
+                WS_URL: 'https://chat.example.com/ws',
+            });
+            expect(invalidScheme.success).toBe(false);
+
+            const validWss = envSchema.safeParse({
+                ...baseProdEnv,
+                WS_URL: 'wss://chat.example.com/ws',
+            });
+            expect(validWss.success).toBe(true);
+            if (validWss.success) {
+                expect(validWss.data.WS_URL).toBe('wss://chat.example.com/ws');
+            }
+        });
+
+        it('ChatPage merender hx-ws:connect secara eksplisit saat wsUrl diberikan', async () => {
+            const dummyUser = {
+                id: 'user-1',
+                username: 'alice',
+                passwordHash: 'hash',
+                presenceStatus: 'online' as const,
+                email: null,
+                bio: null,
+                avatarUrl: null,
+                friendCode: 'ALICE123',
+                lastSeenAt: null,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            };
+
+            const defaultHtml = await ChatPage({
+                user: dummyUser,
+                userRooms: [],
+                availableUsers: [],
+            });
+            expect(defaultHtml).toContain('hx-ws:connect="/ws"');
+
+            const explicitHtml = await ChatPage({
+                user: dummyUser,
+                userRooms: [],
+                availableUsers: [],
+                wsUrl: 'wss://chat.example.com/ws',
+            });
+            expect(explicitHtml).toContain('hx-ws:connect="wss://chat.example.com/ws"');
         });
     });
 });

@@ -3,8 +3,10 @@ import alpineJs from 'alpinejs/dist/cdn.min.js' with { type: 'file' };
 import { Elysia } from 'elysia';
 import hxWsJs from 'htmx.org/dist/ext/hx-ws.min.js' with { type: 'file' };
 import htmxJs from 'htmx.org/dist/htmx.min.js' with { type: 'file' };
+import faviconSvg from '../public/favicon.svg' with { type: 'file' };
 import chatClientJs from '../public/js/chat-client.js' with { type: 'file' };
 import e2eeJs from '../public/js/e2ee.js' with { type: 'file' };
+import logoSvg from '../public/logo.svg' with { type: 'file' };
 import styleCss from '../public/style.css' with { type: 'file' };
 import { config } from './config';
 import authModule from './modules/auth';
@@ -20,19 +22,28 @@ function serveEmbeddedAsset(filePath: string, contentType: string) {
     });
 }
 
-const CSP_HEADER = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: blob:",
-    "connect-src 'self' ws: wss:",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-].join('; ');
+export function buildCspHeader(
+    nodeEnv: 'development' | 'production' | 'test' = config.NODE_ENV
+): string {
+    const connectSrc =
+        nodeEnv === 'production' ? "connect-src 'self' wss:" : "connect-src 'self' ws: wss:";
+
+    return [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com",
+        "img-src 'self' data: blob:",
+        connectSrc,
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ].join('; ');
+}
 
 export function createApp() {
+    const cspHeader = buildCspHeader(config.NODE_ENV);
+
     return new Elysia({
         cookie: {
             secrets: config.COOKIE_SECRET,
@@ -44,9 +55,12 @@ export function createApp() {
             set.headers['X-Frame-Options'] = 'DENY';
             set.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin';
             set.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
-            set.headers['Content-Security-Policy'] = CSP_HEADER;
+            set.headers['Content-Security-Policy'] = cspHeader;
         })
         .use(html())
+        .get('/favicon.svg', () => serveEmbeddedAsset(faviconSvg, 'image/svg+xml; charset=utf-8'))
+        .get('/favicon.ico', () => serveEmbeddedAsset(faviconSvg, 'image/svg+xml; charset=utf-8'))
+        .get('/public/logo.svg', () => serveEmbeddedAsset(logoSvg, 'image/svg+xml; charset=utf-8'))
         .get('/public/style.css', () => serveEmbeddedAsset(styleCss, 'text/css; charset=utf-8'))
         .get('/public/js/chat-client.js', () =>
             serveEmbeddedAsset(chatClientJs, 'application/javascript; charset=utf-8')

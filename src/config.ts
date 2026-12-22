@@ -10,6 +10,7 @@ const envSchema = z
         DB_URL: z.string().optional(),
         TEST_DB_URL: z.string().optional(),
         COOKIE_SECRET: z.string().optional(),
+        WS_URL: z.string().optional(),
         S3_ENDPOINT: z.string().optional(),
         S3_REGION: z.string().default('us-east-1'),
         S3_BUCKET: z.string().optional(),
@@ -48,6 +49,33 @@ const envSchema = z
             }
         }
 
+        const wsUrl = data.WS_URL?.trim();
+        if (wsUrl) {
+            let parsedWsUrl: URL | null = null;
+            try {
+                parsedWsUrl = new URL(wsUrl);
+            } catch {
+                parsedWsUrl = null;
+            }
+
+            if (
+                !parsedWsUrl ||
+                (parsedWsUrl.protocol !== 'ws:' && parsedWsUrl.protocol !== 'wss:')
+            ) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['WS_URL'],
+                    message: 'WS_URL harus berupa URL WebSocket yang valid (ws:// atau wss://)',
+                });
+            } else if (data.NODE_ENV === 'production' && parsedWsUrl.protocol !== 'wss:') {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['WS_URL'],
+                    message: 'WS_URL wajib menggunakan protokol wss:// saat production',
+                });
+            }
+        }
+
         if (data.NODE_ENV === 'production') {
             if (!data.DB_URL) {
                 ctx.addIssue({
@@ -72,6 +100,7 @@ const envSchema = z
             DB_URL: data.DB_URL || DEV_DB_URL,
             TEST_DB_URL: data.TEST_DB_URL || ':memory:',
             COOKIE_SECRET: data.COOKIE_SECRET || DEV_COOKIE_SECRET,
+            WS_URL: data.WS_URL?.trim() || undefined,
             S3_ENDPOINT: data.S3_ENDPOINT?.trim() || undefined,
             S3_REGION: data.S3_REGION.trim() || 'us-east-1',
             S3_BUCKET: data.S3_BUCKET?.trim() || undefined,
@@ -79,6 +108,8 @@ const envSchema = z
             S3_SECRET_ACCESS_KEY: data.S3_SECRET_ACCESS_KEY?.trim() || undefined,
         };
     });
+
+export { envSchema };
 
 const parsedEnv = envSchema.safeParse(process.env);
 

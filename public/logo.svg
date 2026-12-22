@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 64" fill="none">
+  <defs>
+    <linearGradient id="chatify-logo-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+    <linearGradient id="chatify-logo-shine" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#chatify-logo-bg)" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" stroke="url(#chatify-logo-shine)" stroke-width="1.5" />
+  <path
+    d="M32 14C20.954 14 12 21.611 12 31C12 35.421 13.987 39.449 17.243 42.469L15.17 49.091C14.89 49.985 15.79 50.779 16.645 50.391L24.165 46.97C26.61 47.64 29.248 48 32 48C43.046 48 52 40.389 52 31C52 21.611 43.046 14 32 14Z"
+    fill="#ffffff"
+  />
+  <circle cx="24" cy="31" r="2.75" fill="#6366f1" />
+  <circle cx="32" cy="31" r="2.75" fill="#7c3aed" />
+  <circle cx="40" cy="31" r="2.75" fill="#8b5cf6" />
+  <circle cx="47.5" cy="17.5" r="5" fill="#38bdf8" stroke="#6366f1" stroke-width="2" />
+  <text
+    x="80"
+    y="42"
+    fill="#4f46e5"
+    font-family="'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif"
+    font-size="32"
+    font-weight="800"
+    letter-spacing="-0.03em"
+  >Chatify</text>
+</svg>
