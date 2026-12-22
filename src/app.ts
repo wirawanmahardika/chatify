@@ -4,6 +4,8 @@ import { Elysia } from 'elysia';
 import hxWsJs from 'htmx.org/dist/ext/hx-ws.min.js' with { type: 'file' };
 import htmxJs from 'htmx.org/dist/htmx.min.js' with { type: 'file' };
 import faviconSvg from '../public/favicon.svg' with { type: 'file' };
+import jetbrainsMonoWoff2 from '../public/fonts/jetbrains-mono.woff2' with { type: 'file' };
+import plusJakartaSansWoff2 from '../public/fonts/plus-jakarta-sans.woff2' with { type: 'file' };
 import chatClientJs from '../public/js/chat-client.js' with { type: 'file' };
 import e2eeJs from '../public/js/e2ee.js' with { type: 'file' };
 import logoSvg from '../public/logo.svg' with { type: 'file' };
@@ -29,12 +31,12 @@ export function buildCspHeader(
         nodeEnv === 'production' ? "connect-src 'self' wss:" : "connect-src 'self' ws: wss:";
 
     return [
+        connectSrc,
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
         "img-src 'self' data: blob:",
-        connectSrc,
         "base-uri 'self'",
         "form-action 'self'",
         "frame-ancestors 'none'",
@@ -61,6 +63,12 @@ export function createApp() {
         .get('/favicon.svg', () => serveEmbeddedAsset(faviconSvg, 'image/svg+xml; charset=utf-8'))
         .get('/favicon.ico', () => serveEmbeddedAsset(faviconSvg, 'image/svg+xml; charset=utf-8'))
         .get('/public/logo.svg', () => serveEmbeddedAsset(logoSvg, 'image/svg+xml; charset=utf-8'))
+        .get('/public/fonts/plus-jakarta-sans.woff2', () =>
+            serveEmbeddedAsset(plusJakartaSansWoff2, 'font/woff2')
+        )
+        .get('/public/fonts/jetbrains-mono.woff2', () =>
+            serveEmbeddedAsset(jetbrainsMonoWoff2, 'font/woff2')
+        )
         .get('/public/style.css', () => serveEmbeddedAsset(styleCss, 'text/css; charset=utf-8'))
         .get('/public/js/chat-client.js', () =>
             serveEmbeddedAsset(chatClientJs, 'application/javascript; charset=utf-8')

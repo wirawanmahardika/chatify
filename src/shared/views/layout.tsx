@@ -45,12 +45,6 @@ export const Layout = (data: LayoutArgs) => {
                 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
                 <title>{data.title} | Chatify</title>
                 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-                <link rel="preconnect" href="https://fonts.googleapis.com" />
-                <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-                <link
-                    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-                    rel="stylesheet"
-                />
                 <script>{themeBootstrapScript}</script>
                 <link rel="stylesheet" href="/public/style.css" />
 
