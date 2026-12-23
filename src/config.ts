@@ -118,46 +118,6 @@ const envSchema = z
             }
         }
 
-        const allowedOriginsRaw = data.ALLOWED_ORIGINS?.trim();
-        if (allowedOriginsRaw) {
-            const entries = allowedOriginsRaw
-                .split(',')
-                .map((item) => item.trim())
-                .filter(Boolean);
-
-            for (const entry of entries) {
-                let parsedOrigin: URL | null = null;
-                try {
-                    parsedOrigin = new URL(entry);
-                } catch {
-                    parsedOrigin = null;
-                }
-
-                if (
-                    !parsedOrigin ||
-                    (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') ||
-                    parsedOrigin.origin !== entry
-                ) {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['ALLOWED_ORIGINS'],
-                        message:
-                            'ALLOWED_ORIGINS harus berisi daftar origin http:// atau https:// yang valid tanpa path',
-                    });
-                    break;
-                }
-
-                if (data.NODE_ENV === 'production' && parsedOrigin.protocol !== 'https:') {
-                    ctx.addIssue({
-                        code: 'custom',
-                        path: ['ALLOWED_ORIGINS'],
-                        message: 'ALLOWED_ORIGINS wajib menggunakan protokol https:// saat production',
-                    });
-                    break;
-                }
-            }
-        }
-
         if (data.NODE_ENV === 'production') {
             if (!data.DB_URL) {
                 ctx.addIssue({
