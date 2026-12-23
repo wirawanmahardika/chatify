@@ -12,6 +12,7 @@ import {
     usersTable,
 } from '../../infra/db';
 import { authService } from '../auth/service';
+import { createWsToken, verifyWsToken } from '../auth/session';
 import { contactService } from '../contacts/service';
 import {
     createGroupBodySchema,
@@ -22,6 +23,7 @@ import {
 } from './model';
 import { ChatServiceError, chatService } from './service';
 import { ChatPage } from './views';
+import { buildWsConnectUrl, isAllowedWsOrigin } from './wsSecurity';
 
 describe('Chat Module', () => {
     beforeEach(async () => {
@@ -975,6 +977,523 @@ describe('Chat Module', () => {
                 wsUrl: 'wss://chat.example.com/ws',
             });
             expect(explicitHtml).toContain('hx-ws:connect="wss://chat.example.com/ws"');
+        });
+    });
+
+    describe('CSWSH Prevention (Origin, SameSite Cookie, Explicit WS Token)', () => {
+        const baseProdEnv = {
+            NODE_ENV: 'production',
+            DB_URL: './data/prod.db',
+            COOKIE_SECRET: 'production-cookie-secret-key-min-32-chars',
+            S3_ENDPOINT: 'https://s3.ap-southeast-1.amazonaws.com',
+            S3_BUCKET: 'chatify-prod',
+            S3_ACCESS_KEY_ID: 'key',
+            S3_SECRET_ACCESS_KEY: 'secret',
+        };
+
+        it('envSchema memvalidasi ALLOWED_ORIGINS dan mewajibkan https:// di production', () => {
+            const invalidPath = envSchema.safeParse({
+                ...baseProdEnv,
+                ALLOWED_ORIGINS: 'https://chat.example.com/ws',
+            });
+            expect(invalidPath.success).toBe(false);
+
+            const httpInProd = envSchema.safeParse({
+                ...baseProdEnv,
+                ALLOWED_ORIGINS: 'http://chat.example.com',
+            });
+            expect(httpInProd.success).toBe(false);
+            if (!httpInProd.success) {
+                expect(httpInProd.error.issues[0]?.message).toContain('https://');
+            }
+
+            const validOrigins = envSchema.safeParse({
+                ...baseProdEnv,
+                ALLOWED_ORIGINS: 'https://chat.example.com, https://app.example.com',
+            });
+            expect(validOrigins.success).toBe(true);
+            if (validOrigins.success) {
+                expect(validOrigins.data.ALLOWED_ORIGINS).toEqual([
+                    'https://chat.example.com',
+                    'https://app.example.com',
+                ]);
+            }
+        });
+
+        it('isAllowedWsOrigin menolak Origin kosong, null, cross-origin, dan http di production', () => {
+            const makeReq = (origin?: string, host = 'localhost:3000') =>
+                new Request(`http://${host}/ws`, {
+                    headers: {
+                        Host: host,
+                        ...(origin !== undefined ? { Origin: origin } : {}),
+                    },
+                });
+
+            expect(
+                isAllowedWsOrigin(makeReq(undefined), {
+                    allowedOrigins: [],
+                    nodeEnv: 'development',
+                })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('null'), { allowedOrigins: [], nodeEnv: 'development' })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('https://evil.example'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'development',
+                })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('http://localhost:3000.evil.example'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'development',
+                })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('http://localhost:3000'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'development',
+                })
+            ).toBe(true);
+
+            // Production wajib https://
+            expect(
+                isAllowedWsOrigin(makeReq('http://chat.example.com', 'chat.example.com'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'production',
+                })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('https://chat.example.com', 'chat.example.com'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'production',
+                })
+            ).toBe(true);
+
+            // Allowlist eksplisit
+            expect(
+                isAllowedWsOrigin(makeReq('https://app.example.com', 'ws.example.com'), {
+                    allowedOrigins: ['https://app.example.com'],
+                    nodeEnv: 'production',
+                })
+            ).toBe(true);
+            expect(
+                isAllowedWsOrigin(makeReq('https://evil.example.com', 'ws.example.com'), {
+                    allowedOrigins: ['https://app.example.com'],
+                    nodeEnv: 'production',
+                })
+            ).toBe(false);
+        });
+
+        it('createWsToken dan verifyWsToken mengikat token ke sessionId, userId, dan kedaluwarsa tanpa membocorkan sessionId', () => {
+            const now = 1_700_000_000_000;
+            const sessionId = 'secret-session-id-123456';
+            const userId = 'user-abc';
+            const token = createWsToken(sessionId, userId, { nowMs: now, ttlMs: 60_000 });
+
+            expect(token).not.toContain(sessionId);
+            expect(verifyWsToken(token, sessionId, userId, { nowMs: now + 1_000 })).toBe(true);
+            expect(verifyWsToken(token, 'other-session', userId, { nowMs: now + 1_000 })).toBe(
+                false
+            );
+            expect(verifyWsToken(token, sessionId, 'other-user', { nowMs: now + 1_000 })).toBe(
+                false
+            );
+            expect(verifyWsToken(`${token}a`, sessionId, userId, { nowMs: now + 1_000 })).toBe(
+                false
+            );
+            expect(verifyWsToken(token, sessionId, userId, { nowMs: now + 61_000 })).toBe(false);
+            expect(buildWsConnectUrl('/ws', token)).toBe(`/ws?token=${encodeURIComponent(token)}`);
+            expect(buildWsConnectUrl('wss://chat.example.com/ws?v=1', token)).toBe(
+                `wss://chat.example.com/ws?v=1&token=${encodeURIComponent(token)}`
+            );
+        });
+
+        it('GET /ws menolak handshake CSWSH (Origin asing, tanpa token, token sesi lain) dan meloloskan Origin + sesi + token valid', async () => {
+            await authService.register({ username: 'cswsh_alice', password: 'password123' });
+            await authService.register({ username: 'cswsh_bob', password: 'password123' });
+
+            const app = createApp();
+            const login = async (username: string) => {
+                const res = await app.handle(
+                    new Request('http://localhost/auth/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username, password: 'password123' }),
+                    })
+                );
+                return res.headers.get('set-cookie')!;
+            };
+
+            const cookieAlice = await login('cswsh_alice');
+            const cookieBob = await login('cswsh_bob');
+
+            const getTokenFromHome = async (cookie: string) => {
+                const res = await app.handle(
+                    new Request('http://localhost/', { headers: { Cookie: cookie } })
+                );
+                const html = await res.text();
+                const match = html.match(/hx-ws:connect="[^"]*[?&]token=([^"&]+)"/);
+                expect(match).not.toBeNull();
+                return decodeURIComponent(match![1]);
+            };
+
+            const aliceToken = await getTokenFromHome(cookieAlice);
+            const bobToken = await getTokenFromHome(cookieBob);
+
+            // 1. Tanpa header Origin -> 403
+            const noOriginRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: { Cookie: cookieAlice, Upgrade: 'websocket' },
+                })
+            );
+            expect(noOriginRes.status).toBe(403);
+
+            // 2. Origin lintas situs (serangan CSWSH) meski cookie & token valid -> 403
+            const evilOriginRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'https://evil.example',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(evilOriginRes.status).toBe(403);
+
+            // 3. Origin null (sandboxed iframe) -> 403
+            const nullOriginRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'null',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(nullOriginRes.status).toBe(403);
+
+            // 4. Origin valid tetapi tanpa cookie sesi -> 401
+            const noSessionRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(noSessionRes.status).toBe(401);
+
+            // 5. Origin valid + sesi valid tetapi tanpa token eksplisit -> 403
+            const noTokenRes = await app.handle(
+                new Request('http://localhost/ws', {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(noTokenRes.status).toBe(403);
+
+            // 6. Origin valid + sesi Alice tetapi memakai token milik Bob -> 403
+            const wrongSessionTokenRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(bobToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(wrongSessionTokenRes.status).toBe(403);
+
+            // 7. Origin valid + sesi Alice + token Alice -> lolos guard CSWSH menuju proses upgrade WS
+            const validWsRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(validWsRes.status).toBe(400);
+
+            // 8. Setelah logout, token lama + cookie lama ditolak (401)
+            await app.handle(
+                new Request('http://localhost/auth/logout', {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice },
+                })
+            );
+            const afterLogoutRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(afterLogoutRes.status).toBe(401);
+        });
+    });
+
+    describe('CSWSH Prevention (Origin, SameSite Cookie, Explicit WS Token)', () => {
+        const baseProdEnv = {
+            NODE_ENV: 'production',
+            DB_URL: './data/prod.db',
+            COOKIE_SECRET: 'production-cookie-secret-key-min-32-chars',
+            S3_ENDPOINT: 'https://s3.ap-southeast-1.amazonaws.com',
+            S3_BUCKET: 'chatify-prod',
+            S3_ACCESS_KEY_ID: 'key',
+            S3_SECRET_ACCESS_KEY: 'secret',
+        };
+
+        it('envSchema memvalidasi ALLOWED_ORIGINS dan mewajibkan https:// di production', () => {
+            const invalidPath = envSchema.safeParse({
+                ...baseProdEnv,
+                ALLOWED_ORIGINS: 'https://chat.example.com/ws',
+            });
+            expect(invalidPath.success).toBe(false);
+
+            const httpInProd = envSchema.safeParse({
+                ...baseProdEnv,
+                ALLOWED_ORIGINS: 'http://chat.example.com',
+            });
+            expect(httpInProd.success).toBe(false);
+            if (!httpInProd.success) {
+                expect(httpInProd.error.issues[0]?.message).toContain('https://');
+            }
+
+            const validOrigins = envSchema.safeParse({
+                ...baseProdEnv,
+                ALLOWED_ORIGINS: 'https://chat.example.com, https://app.example.com',
+            });
+            expect(validOrigins.success).toBe(true);
+            if (validOrigins.success) {
+                expect(validOrigins.data.ALLOWED_ORIGINS).toEqual([
+                    'https://chat.example.com',
+                    'https://app.example.com',
+                ]);
+            }
+        });
+
+        it('isAllowedWsOrigin menolak Origin kosong, null, cross-origin, dan http di production', () => {
+            const makeReq = (origin?: string, host = 'localhost:3000') =>
+                new Request(`http://${host}/ws`, {
+                    headers: {
+                        Host: host,
+                        ...(origin !== undefined ? { Origin: origin } : {}),
+                    },
+                });
+
+            expect(isAllowedWsOrigin(makeReq(undefined), { allowedOrigins: [], nodeEnv: 'development' })).toBe(false);
+            expect(isAllowedWsOrigin(makeReq('null'), { allowedOrigins: [], nodeEnv: 'development' })).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('https://evil.example'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'development',
+                })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('http://localhost:3000.evil.example'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'development',
+                })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('http://localhost:3000'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'development',
+                })
+            ).toBe(true);
+
+            // Production wajib https://
+            expect(
+                isAllowedWsOrigin(makeReq('http://chat.example.com', 'chat.example.com'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'production',
+                })
+            ).toBe(false);
+            expect(
+                isAllowedWsOrigin(makeReq('https://chat.example.com', 'chat.example.com'), {
+                    allowedOrigins: [],
+                    nodeEnv: 'production',
+                })
+            ).toBe(true);
+
+            // Allowlist eksplisit
+            expect(
+                isAllowedWsOrigin(makeReq('https://app.example.com', 'ws.example.com'), {
+                    allowedOrigins: ['https://app.example.com'],
+                    nodeEnv: 'production',
+                })
+            ).toBe(true);
+            expect(
+                isAllowedWsOrigin(makeReq('https://evil.example.com', 'ws.example.com'), {
+                    allowedOrigins: ['https://app.example.com'],
+                    nodeEnv: 'production',
+                })
+            ).toBe(false);
+        });
+
+        it('createWsToken dan verifyWsToken mengikat token ke sessionId, userId, dan kedaluwarsa tanpa membocorkan sessionId', () => {
+            const now = 1_700_000_000_000;
+            const sessionId = 'secret-session-id-123456';
+            const userId = 'user-abc';
+            const token = createWsToken(sessionId, userId, { nowMs: now, ttlMs: 60_000 });
+
+            expect(token).not.toContain(sessionId);
+            expect(verifyWsToken(token, sessionId, userId, { nowMs: now + 1_000 })).toBe(true);
+            expect(verifyWsToken(token, 'other-session', userId, { nowMs: now + 1_000 })).toBe(
+                false
+            );
+            expect(verifyWsToken(token, sessionId, 'other-user', { nowMs: now + 1_000 })).toBe(
+                false
+            );
+            expect(verifyWsToken(`${token}a`, sessionId, userId, { nowMs: now + 1_000 })).toBe(
+                false
+            );
+            expect(verifyWsToken(token, sessionId, userId, { nowMs: now + 61_000 })).toBe(false);
+            expect(buildWsConnectUrl('/ws', token)).toBe(
+                `/ws?token=${encodeURIComponent(token)}`
+            );
+            expect(buildWsConnectUrl('wss://chat.example.com/ws?v=1', token)).toBe(
+                `wss://chat.example.com/ws?v=1&token=${encodeURIComponent(token)}`
+            );
+        });
+
+        it('GET /ws menolak handshake CSWSH (Origin asing, tanpa token, token sesi lain) dan meloloskan Origin + sesi + token valid', async () => {
+            await authService.register({ username: 'cswsh_alice', password: 'password123' });
+            await authService.register({ username: 'cswsh_bob', password: 'password123' });
+
+            const app = createApp();
+            const login = async (username: string) => {
+                const res = await app.handle(
+                    new Request('http://localhost/auth/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username, password: 'password123' }),
+                    })
+                );
+                return res.headers.get('set-cookie')!;
+            };
+
+            const cookieAlice = await login('cswsh_alice');
+            const cookieBob = await login('cswsh_bob');
+
+            const getTokenFromHome = async (cookie: string) => {
+                const res = await app.handle(
+                    new Request('http://localhost/', { headers: { Cookie: cookie } })
+                );
+                const html = await res.text();
+                const match = html.match(/hx-ws:connect="[^"]*[?&]token=([^"&]+)"/);
+                expect(match).not.toBeNull();
+                return decodeURIComponent(match![1]);
+            };
+
+            const aliceToken = await getTokenFromHome(cookieAlice);
+            const bobToken = await getTokenFromHome(cookieBob);
+
+            // 1. Tanpa header Origin -> 403
+            const noOriginRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: { Cookie: cookieAlice, Upgrade: 'websocket' },
+                })
+            );
+            expect(noOriginRes.status).toBe(403);
+
+            // 2. Origin lintas situs (serangan CSWSH) meski cookie & token valid -> 403
+            const evilOriginRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'https://evil.example',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(evilOriginRes.status).toBe(403);
+
+            // 3. Origin null (sandboxed iframe) -> 403
+            const nullOriginRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'null',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(nullOriginRes.status).toBe(403);
+
+            // 4. Origin valid tetapi tanpa cookie sesi -> 401
+            const noSessionRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(noSessionRes.status).toBe(401);
+
+            // 5. Origin valid + sesi valid tetapi tanpa token eksplisit -> 403
+            const noTokenRes = await app.handle(
+                new Request('http://localhost/ws', {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(noTokenRes.status).toBe(403);
+
+            // 6. Origin valid + sesi Alice tetapi memakai token milik Bob -> 403
+            const wrongSessionTokenRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(bobToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(wrongSessionTokenRes.status).toBe(403);
+
+            // 7. Origin valid + sesi Alice + token Alice -> lolos guard CSWSH menuju proses upgrade WS
+            const validWsRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(validWsRes.status).toBe(400);
+
+            // 8. Setelah logout, token lama + cookie lama ditolak (401)
+            await app.handle(
+                new Request('http://localhost/auth/logout', {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice },
+                })
+            );
+            const afterLogoutRes = await app.handle(
+                new Request(`http://localhost/ws?token=${encodeURIComponent(aliceToken)}`, {
+                    headers: {
+                        Origin: 'http://localhost',
+                        Cookie: cookieAlice,
+                        Upgrade: 'websocket',
+                    },
+                })
+            );
+            expect(afterLogoutRes.status).toBe(401);
         });
     });
 });

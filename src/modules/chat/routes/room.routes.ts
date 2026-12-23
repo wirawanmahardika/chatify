@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia';
 import { logger } from '../../../infra/logger';
-import { sessionPlugin } from '../../auth/session';
+import { createWsToken, sessionPlugin } from '../../auth/session';
 import { contactService } from '../../contacts/service';
 import { ChatServiceError } from '../errors';
 import { directRoomBodySchema, roomParamsSchema, searchMessagesQuerySchema } from '../model';
@@ -11,18 +11,20 @@ import { ChatPage, ChatPanel, MessageSearchResults, MuteButtonPartial } from '..
 
 export const roomRoutes = new Elysia()
     .use(sessionPlugin)
-    .get('/', async ({ redirect, user }) => {
+    .get('/', async ({ redirect, user, sessionId }) => {
         try {
-            if (!user) return redirect('/auth/login');
+            if (!user || !sessionId) return redirect('/auth/login');
             const onlineIds = getOnlineUserIds();
             const [userRooms, availableUsers] = await Promise.all([
                 roomService.getUserRooms(user.id, onlineIds),
                 contactService.getContacts(user.id),
             ]);
+            const wsToken = createWsToken(sessionId, user.id);
             return ChatPage({
                 user,
                 userRooms,
                 availableUsers,
+                wsToken,
             });
         } catch (error) {
             logger.error('Gagal memuat halaman obrolan', { module: 'chat', error });

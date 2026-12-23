@@ -169,6 +169,11 @@ export const distributeRoomKeysSchema = z.object({
 });
 export type DistributeRoomKeysBody = z.infer<typeof distributeRoomKeysSchema>;
 
+export const wsConnectQuerySchema = z.object({
+    token: z.string().trim().min(1, 'Token WebSocket wajib diisi'),
+});
+export type WsConnectQuery = z.infer<typeof wsConnectQuerySchema>;
+
 export const wsIncomingMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('chatting'),

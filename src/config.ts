@@ -11,6 +11,7 @@ const envSchema = z
         TEST_DB_URL: z.string().optional(),
         COOKIE_SECRET: z.string().optional(),
         WS_URL: z.string().optional(),
+        ALLOWED_ORIGINS: z.string().optional(),
         S3_ENDPOINT: z.string().optional(),
         S3_REGION: z.string().default('us-east-1'),
         S3_BUCKET: z.string().optional(),
@@ -76,6 +77,87 @@ const envSchema = z
             }
         }
 
+        const allowedOriginsRaw = data.ALLOWED_ORIGINS?.trim();
+        if (allowedOriginsRaw) {
+            const entries = allowedOriginsRaw
+                .split(',')
+                .map((item) => item.trim())
+                .filter(Boolean);
+
+            for (const entry of entries) {
+                let parsedOrigin: URL | null = null;
+                try {
+                    parsedOrigin = new URL(entry);
+                } catch {
+                    parsedOrigin = null;
+                }
+
+                if (
+                    !parsedOrigin ||
+                    (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') ||
+                    parsedOrigin.origin !== entry
+                ) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['ALLOWED_ORIGINS'],
+                        message:
+                            'ALLOWED_ORIGINS harus berisi daftar origin http:// atau https:// yang valid tanpa path',
+                    });
+                    break;
+                }
+
+                if (data.NODE_ENV === 'production' && parsedOrigin.protocol !== 'https:') {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['ALLOWED_ORIGINS'],
+                        message:
+                            'ALLOWED_ORIGINS wajib menggunakan protokol https:// saat production',
+                    });
+                    break;
+                }
+            }
+        }
+
+        const allowedOriginsRaw = data.ALLOWED_ORIGINS?.trim();
+        if (allowedOriginsRaw) {
+            const entries = allowedOriginsRaw
+                .split(',')
+                .map((item) => item.trim())
+                .filter(Boolean);
+
+            for (const entry of entries) {
+                let parsedOrigin: URL | null = null;
+                try {
+                    parsedOrigin = new URL(entry);
+                } catch {
+                    parsedOrigin = null;
+                }
+
+                if (
+                    !parsedOrigin ||
+                    (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') ||
+                    parsedOrigin.origin !== entry
+                ) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['ALLOWED_ORIGINS'],
+                        message:
+                            'ALLOWED_ORIGINS harus berisi daftar origin http:// atau https:// yang valid tanpa path',
+                    });
+                    break;
+                }
+
+                if (data.NODE_ENV === 'production' && parsedOrigin.protocol !== 'https:') {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['ALLOWED_ORIGINS'],
+                        message: 'ALLOWED_ORIGINS wajib menggunakan protokol https:// saat production',
+                    });
+                    break;
+                }
+            }
+        }
+
         if (data.NODE_ENV === 'production') {
             if (!data.DB_URL) {
                 ctx.addIssue({
@@ -101,6 +183,11 @@ const envSchema = z
             TEST_DB_URL: data.TEST_DB_URL || ':memory:',
             COOKIE_SECRET: data.COOKIE_SECRET || DEV_COOKIE_SECRET,
             WS_URL: data.WS_URL?.trim() || undefined,
+            ALLOWED_ORIGINS: data.ALLOWED_ORIGINS?.trim()
+                ? data.ALLOWED_ORIGINS.split(',')
+                      .map((item) => item.trim())
+                      .filter(Boolean)
+                : [],
             S3_ENDPOINT: data.S3_ENDPOINT?.trim() || undefined,
             S3_REGION: data.S3_REGION.trim() || 'us-east-1',
             S3_BUCKET: data.S3_BUCKET?.trim() || undefined,

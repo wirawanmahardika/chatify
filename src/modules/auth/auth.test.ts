@@ -134,7 +134,10 @@ describe('Auth Module', () => {
             );
             expect(loginRes.status).toBe(200);
             expect(loginRes.headers.get('HX-Redirect')).toBe('/');
-            expect(loginRes.headers.get('set-cookie')).toContain('session=');
+            const setCookie = loginRes.headers.get('set-cookie') ?? '';
+            expect(setCookie).toContain('session=');
+            expect(setCookie).toMatch(/httponly/i);
+            expect(setCookie).toMatch(/samesite=strict/i);
         });
 
         it('POST /auth/logout menghapus sesi, GET /auth/logout ditolak, dan header keamanan terpasang', async () => {

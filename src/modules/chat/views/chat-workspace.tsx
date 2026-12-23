@@ -9,18 +9,22 @@ import {
 import { Layout, type Scripts } from '../../../shared/views/layout';
 import type { User } from '../../auth/model';
 import { isE2ECiphertext, type RoomWithDetails } from '../model';
+import { buildWsConnectUrl } from '../wsSecurity';
 
 export const ChatPage = ({
     userRooms,
     user,
     availableUsers,
     wsUrl = config.WS_URL ?? '/ws',
+    wsToken,
 }: {
     user: User;
     userRooms: RoomWithDetails[];
     availableUsers: { id: string; username: string }[];
     wsUrl?: string;
+    wsToken?: string;
 }) => {
+    const connectWsUrl = buildWsConnectUrl(wsUrl, wsToken);
     const scripts: Scripts = {
         alpine: true,
         htmx: true,
@@ -38,7 +42,7 @@ export const ChatPage = ({
                 class="bg-base-100 h-dvh flex flex-col md:flex-row overflow-hidden text-base-content"
             >
                 <div
-                    hx-ws:connect={wsUrl}
+                    hx-ws:connect={connectWsUrl}
                     class="flex-1 flex flex-col md:flex-row h-full overflow-hidden relative"
                 >
                     <DesktopNavigation />
