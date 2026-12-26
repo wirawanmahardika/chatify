@@ -10,7 +10,7 @@ import {
 import { logger } from '../../../infra/logger';
 import { contactService } from '../../contacts/service';
 import { ChatServiceError } from '../errors';
-import type { RoomWithDetails } from '../model';
+import type { RoomLastMessage, RoomWithDetails } from '../model';
 
 export interface MemberReadState {
     userId: string;
@@ -32,17 +32,6 @@ export function computeReadUpTo(states: MemberReadState[], viewerId: string): Da
     return earliest;
 }
 
-export function buildMessagePreview(msg: {
-    type: 'text' | 'image' | 'file';
-    content: string;
-    deletedAt?: Date | null;
-}): string {
-    if (msg.deletedAt) return '🚫 Pesan telah dihapus';
-    if (msg.type === 'image') return '📷 Gambar';
-    if (msg.type === 'file') return `📎 ${msg.content}`;
-    return msg.content;
-}
-
 export class RoomService {
     async isUserInRoom(userId: string, roomId: string): Promise<boolean> {
         const members = await db
@@ -53,9 +42,26 @@ export class RoomService {
         return members.length > 0;
     }
 
-    async getOrCreateDirectRoom(userAId: string, userBId: string): Promise<string> {
+    async getOrCreateDirectRoom(
+        userAId: string,
+        userBId: string
+    ): Promise<{ roomId: string; created: boolean }> {
+        if (userAId === userBId) {
+            throw new ChatServiceError('Tidak dapat membuat obrolan dengan diri sendiri', 400);
+        }
+
+        const [target] = await db
+            .select({ id: usersTable.id })
+            .from(usersTable)
+            .where(and(eq(usersTable.id, userBId), isNull(usersTable.deletedAt)))
+            .limit(1);
+
+        if (!target) {
+            throw new ChatServiceError('Pengguna tujuan tidak ditemukan', 404);
+        }
+
         if (await contactService.isBlockedBetween(userAId, userBId)) {
-            throw new ChatServiceError('Tidak dapat memulai obrolan karena pengguna diblokir');
+            throw new ChatServiceError('Tidak dapat memulai obrolan karena pengguna diblokir', 403);
         }
 
         const userARooms = await db
@@ -78,71 +84,87 @@ export class RoomService {
                 .limit(1);
 
             if (sharedRooms.length > 0) {
-                return sharedRooms[0].roomId;
+                return { roomId: sharedRooms[0].roomId, created: false };
             }
         }
 
         const newRoomId = crypto.randomUUID();
-        await db.insert(roomsTable).values({
-            id: newRoomId,
-            type: 'direct',
-            createdBy: userAId,
+        db.transaction((tx) => {
+            tx.insert(roomsTable)
+                .values({
+                    id: newRoomId,
+                    type: 'direct',
+                    createdBy: userAId,
+                })
+                .run();
+
+            tx.insert(roomMembersTable)
+                .values([
+                    { roomId: newRoomId, userId: userAId, role: 'member' },
+                    { roomId: newRoomId, userId: userBId, role: 'member' },
+                ])
+                .run();
         });
 
-        await db.insert(roomMembersTable).values([
-            { roomId: newRoomId, userId: userAId, role: 'member' },
-            { roomId: newRoomId, userId: userBId, role: 'member' },
-        ]);
-
-        return newRoomId;
+        return { roomId: newRoomId, created: true };
     }
 
     async createGroupRoom(
         creatorId: string,
         name: string,
         memberIds: string[] = []
-    ): Promise<string> {
+    ): Promise<{ roomId: string; memberIds: string[] }> {
         const uniqueMemberIds = Array.from(
             new Set(memberIds.filter((id) => id && id !== creatorId))
         );
 
         const validMemberIds: string[] = [];
-        for (const memberId of uniqueMemberIds) {
-            const [exists] = await db
+        if (uniqueMemberIds.length > 0) {
+            const existingUsers = await db
                 .select({ id: usersTable.id })
                 .from(usersTable)
-                .where(eq(usersTable.id, memberId))
-                .limit(1);
-            if (!exists) continue;
-            if (await contactService.isBlockedBetween(creatorId, memberId)) continue;
-            validMemberIds.push(memberId);
+                .where(and(inArray(usersTable.id, uniqueMemberIds), isNull(usersTable.deletedAt)));
+            const existingSet = new Set(existingUsers.map((u) => u.id));
+
+            for (const memberId of uniqueMemberIds) {
+                if (!existingSet.has(memberId)) continue;
+                if (await contactService.isBlockedBetween(creatorId, memberId)) continue;
+                validMemberIds.push(memberId);
+            }
         }
 
         const newRoomId = crypto.randomUUID();
-        await db.insert(roomsTable).values({
-            id: newRoomId,
-            name: name.trim(),
-            type: 'group',
-            createdBy: creatorId,
+        db.transaction((tx) => {
+            tx.insert(roomsTable)
+                .values({
+                    id: newRoomId,
+                    name: name.trim(),
+                    type: 'group',
+                    createdBy: creatorId,
+                })
+                .run();
+
+            tx.insert(roomMembersTable)
+                .values([
+                    { roomId: newRoomId, userId: creatorId, role: 'owner' },
+                    ...validMemberIds.map((userId) => ({
+                        roomId: newRoomId,
+                        userId,
+                        role: 'member' as const,
+                    })),
+                ])
+                .run();
         });
 
-        await db.insert(roomMembersTable).values([
-            { roomId: newRoomId, userId: creatorId, role: 'owner' },
-            ...validMemberIds.map((userId) => ({
-                roomId: newRoomId,
-                userId,
-                role: 'member' as const,
-            })),
-        ]);
-
+        const allMemberIds = [creatorId, ...validMemberIds];
         logger.info('Grup baru dibuat', {
             module: 'chat',
             userId: creatorId,
             roomId: newRoomId,
-            memberCount: validMemberIds.length + 1,
+            memberCount: allMemberIds.length,
         });
 
-        return newRoomId;
+        return { roomId: newRoomId, memberIds: allMemberIds };
     }
 
     async getGroupDetails(roomId: string, userId: string) {
@@ -153,13 +175,14 @@ export class RoomService {
             .limit(1);
 
         if (!room) {
-            throw new ChatServiceError('Grup tidak ditemukan');
+            throw new ChatServiceError('Grup tidak ditemukan', 404);
         }
 
         const members = await db
             .select({
                 userId: usersTable.id,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
                 avatarUrl: usersTable.avatarUrl,
                 role: roomMembersTable.role,
             })
@@ -169,7 +192,7 @@ export class RoomService {
 
         const self = members.find((m) => m.userId === userId);
         if (!self) {
-            throw new ChatServiceError('Anda bukan anggota grup ini');
+            throw new ChatServiceError('Anda bukan anggota grup ini', 403);
         }
 
         return {
@@ -182,24 +205,27 @@ export class RoomService {
     async addGroupMember(roomId: string, actorId: string, targetUserId: string): Promise<void> {
         const details = await this.getGroupDetails(roomId, actorId);
         if (details.currentUserRole !== 'owner' && details.currentUserRole !== 'admin') {
-            throw new ChatServiceError('Hanya pemilik atau admin grup yang dapat menambah anggota');
+            throw new ChatServiceError(
+                'Hanya pemilik atau admin grup yang dapat menambah anggota',
+                403
+            );
         }
 
         if (await contactService.isBlockedBetween(actorId, targetUserId)) {
-            throw new ChatServiceError('Tidak dapat menambahkan pengguna yang diblokir');
+            throw new ChatServiceError('Tidak dapat menambahkan pengguna yang diblokir', 403);
         }
 
         const [target] = await db
             .select({ id: usersTable.id })
             .from(usersTable)
-            .where(eq(usersTable.id, targetUserId))
+            .where(and(eq(usersTable.id, targetUserId), isNull(usersTable.deletedAt)))
             .limit(1);
         if (!target) {
-            throw new ChatServiceError('Pengguna tidak ditemukan');
+            throw new ChatServiceError('Pengguna tidak ditemukan', 404);
         }
 
         if (details.members.some((m) => m.userId === targetUserId)) {
-            throw new ChatServiceError('Pengguna sudah menjadi anggota grup');
+            throw new ChatServiceError('Pengguna sudah menjadi anggota grup', 409);
         }
 
         await db.insert(roomMembersTable).values({
@@ -213,7 +239,7 @@ export class RoomService {
         const details = await this.getGroupDetails(roomId, actorId);
         const target = details.members.find((m) => m.userId === targetUserId);
         if (!target) {
-            throw new ChatServiceError('Pengguna bukan anggota grup ini');
+            throw new ChatServiceError('Pengguna bukan anggota grup ini', 404);
         }
 
         const isSelfLeave = actorId === targetUserId;
@@ -221,10 +247,10 @@ export class RoomService {
             details.currentUserRole === 'owner' || details.currentUserRole === 'admin';
 
         if (!isSelfLeave && !canManage) {
-            throw new ChatServiceError('Anda tidak memiliki izin mengeluarkan anggota');
+            throw new ChatServiceError('Anda tidak memiliki izin mengeluarkan anggota', 403);
         }
         if (!isSelfLeave && target.role === 'owner') {
-            throw new ChatServiceError('Pemilik grup tidak dapat dikeluarkan');
+            throw new ChatServiceError('Pemilik grup tidak dapat dikeluarkan', 403);
         }
 
         db.transaction((tx) => {
@@ -301,7 +327,7 @@ export class RoomService {
             .where(and(eq(roomMembersTable.roomId, roomId), eq(roomMembersTable.userId, userId)))
             .returning({ roomId: roomMembersTable.roomId });
         if (updated.length === 0) {
-            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini');
+            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini', 403);
         }
     }
 
@@ -340,7 +366,9 @@ export class RoomService {
                 roomId: roomMembersTable.roomId,
                 userId: usersTable.id,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
                 avatarUrl: usersTable.avatarUrl,
+                lastSeenAt: usersTable.lastSeenAt,
             })
             .from(roomMembersTable)
             .innerJoin(usersTable, eq(roomMembersTable.userId, usersTable.id))
@@ -349,7 +377,13 @@ export class RoomService {
         const memberCountMap = new Map<string, number>();
         const opponentMap = new Map<
             string,
-            { id: string; username: string; avatarUrl: string | null }
+            {
+                id: string;
+                username: string;
+                displayName: string | null;
+                avatarUrl: string | null;
+                lastSeenAt: Date | null;
+            }
         >();
         for (const member of members) {
             memberCountMap.set(member.roomId, (memberCountMap.get(member.roomId) ?? 0) + 1);
@@ -357,12 +391,13 @@ export class RoomService {
                 opponentMap.set(member.roomId, {
                     id: member.userId,
                     username: member.username,
+                    displayName: member.displayName ?? null,
                     avatarUrl: member.avatarUrl ?? null,
+                    lastSeenAt: member.lastSeenAt ?? null,
                 });
             }
         }
 
-        // Jumlah pesan belum dibaca dihitung langsung oleh SQLite (tanpa memuat semua pesan).
         const unreadRows = await db
             .select({ roomId: messagesTable.roomId, total: count() })
             .from(messagesTable)
@@ -383,7 +418,6 @@ export class RoomService {
             .groupBy(messagesTable.roomId);
         const unreadCountMap = new Map(unreadRows.map((r) => [r.roomId, r.total]));
 
-        // Hanya pesan terakhir per room yang diambil.
         const latestIdRows = await db
             .select({ id: max(messagesTable.id) })
             .from(messagesTable)
@@ -397,25 +431,32 @@ export class RoomService {
             latestIds.length > 0
                 ? await db
                       .select({
+                          id: messagesTable.id,
                           roomId: messagesTable.roomId,
                           userId: messagesTable.userId,
+                          username: usersTable.username,
+                          displayName: usersTable.displayName,
                           type: messagesTable.type,
                           content: messagesTable.content,
+                          isEncrypted: messagesTable.isEncrypted,
                           deletedAt: messagesTable.deletedAt,
                           createdAt: messagesTable.createdAt,
                       })
                       .from(messagesTable)
+                      .innerJoin(usersTable, eq(messagesTable.userId, usersTable.id))
                       .where(inArray(messagesTable.id, latestIds))
                 : [];
 
-        const latestMessageMap = new Map<
-            string,
-            { sender: string; content: string; createdAt: Date }
-        >();
+        const latestMessageMap = new Map<string, RoomLastMessage>();
         for (const msg of latestMessages) {
             latestMessageMap.set(msg.roomId, {
-                sender: msg.userId,
-                content: buildMessagePreview(msg),
+                id: msg.id,
+                senderId: msg.userId,
+                senderName: msg.displayName || msg.username,
+                type: msg.type,
+                content: msg.deletedAt ? '' : msg.content,
+                isEncrypted: msg.isEncrypted,
+                isDeleted: msg.deletedAt !== null,
                 createdAt: msg.createdAt,
             });
         }
@@ -428,7 +469,9 @@ export class RoomService {
                 type: room.type,
                 opponentId: opponent?.id ?? null,
                 opponentName: opponent?.username ?? null,
+                opponentDisplayName: opponent?.displayName ?? null,
                 opponentAvatarUrl: opponent?.avatarUrl ?? null,
+                opponentLastSeenAt: opponent?.lastSeenAt ?? null,
                 isOpponentOnline: opponent ? onlineUserIds.has(opponent.id) : false,
                 memberCount: memberCountMap.get(room.id) ?? 1,
                 unreadCount: unreadCountMap.get(room.id) ?? 0,
@@ -438,8 +481,8 @@ export class RoomService {
         });
 
         result.sort((a, b) => {
-            const timeA = a.lastMessage ? new Date(a.lastMessage.createdAt).getTime() : 0;
-            const timeB = b.lastMessage ? new Date(b.lastMessage.createdAt).getTime() : 0;
+            const timeA = a.lastMessage ? a.lastMessage.createdAt.getTime() : 0;
+            const timeB = b.lastMessage ? b.lastMessage.createdAt.getTime() : 0;
             return timeB - timeA;
         });
 
@@ -456,6 +499,7 @@ export class RoomService {
                 id: roomsTable.id,
                 name: roomsTable.name,
                 type: roomsTable.type,
+                currentKeyVersion: roomsTable.currentKeyVersion,
             })
             .from(roomsTable)
             .where(eq(roomsTable.id, roomId))
@@ -467,10 +511,14 @@ export class RoomService {
             .select({
                 userId: usersTable.id,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
+                bio: usersTable.bio,
+                customStatus: usersTable.customStatus,
                 avatarUrl: usersTable.avatarUrl,
                 lastSeenAt: usersTable.lastSeenAt,
                 lastReadAt: roomMembersTable.lastReadAt,
                 isMuted: roomMembersTable.isMuted,
+                role: roomMembersTable.role,
             })
             .from(roomMembersTable)
             .innerJoin(usersTable, eq(roomMembersTable.userId, usersTable.id))
@@ -478,18 +526,25 @@ export class RoomService {
 
         const opponent = members.find((m) => m.userId !== userId);
         const self = members.find((m) => m.userId === userId);
+        if (!self) return null;
 
         return {
             id: room.id,
             name: room.name || '',
             type: room.type,
-            opponentId: opponent?.userId ?? '',
-            opponentName: opponent?.username ?? '',
+            currentKeyVersion: room.currentKeyVersion,
+            opponentId: opponent?.userId ?? null,
+            opponentName: opponent?.username ?? null,
+            opponentDisplayName: opponent?.displayName ?? null,
+            opponentBio: opponent?.bio ?? null,
+            opponentCustomStatus: opponent?.customStatus ?? null,
             opponentAvatarUrl: opponent?.avatarUrl ?? null,
             opponentLastSeenAt: opponent?.lastSeenAt ?? null,
             isOpponentOnline: opponent ? onlineUserIds.has(opponent.userId) : false,
             memberCount: members.length,
-            isMuted: self?.isMuted ?? false,
+            isMuted: self.isMuted,
+            currentUserRole: self.role,
+            canModerate: room.type === 'group' && (self.role === 'owner' || self.role === 'admin'),
             readUpTo: computeReadUpTo(members, userId),
         };
     }

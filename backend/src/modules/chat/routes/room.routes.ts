@@ -1,171 +1,157 @@
 import { Elysia } from 'elysia';
 import { logger } from '../../../infra/logger';
-import { createWsToken, sessionPlugin } from '../../auth/session';
-import { contactService } from '../../contacts/service';
+import { formatValidationError } from '../../../shared/http';
+import { sessionPlugin } from '../../auth/session';
 import { ChatServiceError } from '../errors';
-import { directRoomBodySchema, roomParamsSchema, searchMessagesQuerySchema } from '../model';
-import { broadcastReadReceipts, getOnlineUserIds } from '../presence';
-import { messageService } from '../services/message.service';
+import { directRoomBodySchema, roomParamsSchema } from '../model';
+import { broadcastReadReceipts, getOnlineUserIds, subscribeUsersToRoom } from '../presence';
 import { roomService } from '../services/room.service';
-import { ChatPage, ChatPanel, MessageSearchResults, MuteButtonPartial } from '../views';
 
-export const roomRoutes = new Elysia()
+export const roomRoutes = new Elysia({ prefix: '/api/rooms' })
     .use(sessionPlugin)
-    .get('/', async ({ redirect, user, sessionId }) => {
+    .get('/', async ({ user, set }) => {
+        if (!user) {
+            set.status = 401;
+            return { error: 'Silakan masuk terlebih dahulu' };
+        }
         try {
-            if (!user || !sessionId) return redirect('/auth/login');
-            const onlineIds = getOnlineUserIds();
-            const [userRooms, availableUsers] = await Promise.all([
-                roomService.getUserRooms(user.id, onlineIds),
-                contactService.getContacts(user.id),
-            ]);
-            const wsToken = createWsToken(sessionId, user.id);
-            return ChatPage({
-                user,
-                userRooms,
-                availableUsers,
-                wsToken,
-            });
+            const rooms = await roomService.getUserRooms(user.id, getOnlineUserIds());
+            return { rooms };
         } catch (error) {
-            logger.error('Gagal memuat halaman obrolan', { module: 'chat', error });
-            return new Response('Terjadi kesalahan pada server', { status: 500 });
+            logger.error('Gagal memuat daftar ruang obrolan', {
+                module: 'chat',
+                userId: user.id,
+                error,
+            });
+            set.status = 500;
+            return { error: 'Terjadi kesalahan pada server' };
         }
     })
     .post(
         '/direct',
-        async ({ body, redirect, user, set }) => {
-            if (!user) return redirect('/auth/login');
-
-            const { targetUserId } = body;
-            if (!targetUserId || targetUserId === user.id) {
-                return redirect('/');
+        async ({ body, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
 
             try {
-                await roomService.getOrCreateDirectRoom(user.id, targetUserId);
-                return redirect('/');
+                const { roomId, created } = await roomService.getOrCreateDirectRoom(
+                    user.id,
+                    body.targetUserId
+                );
+                if (created) {
+                    subscribeUsersToRoom([user.id, body.targetUserId], roomId, 'room:created');
+                }
+                const room = await roomService.getRoomAndOpponent(
+                    roomId,
+                    user.id,
+                    getOnlineUserIds()
+                );
+                if (created) set.status = 201;
+                return { roomId, created, room };
             } catch (error) {
                 if (error instanceof ChatServiceError) {
                     set.status = error.status;
-                    return error.message;
+                    return { error: error.message };
                 }
                 logger.error('Gagal membuka ruang obrolan langsung', {
                     module: 'chat',
                     userId: user.id,
                     error,
                 });
-                return new Response('Terjadi kesalahan pada server', { status: 500 });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server' };
             }
         },
-        { body: directRoomBodySchema }
-    )
-    .get('/room/:roomId', async ({ params: { roomId }, set, user }) => {
-        try {
-            if (!user) {
-                set.headers['HX-Redirect'] = '/auth/login';
-                return '';
-            }
-
-            const isMember = await roomService.isUserInRoom(user.id, roomId);
-            if (!isMember) {
-                logger.warn('Akses ditolak ke ruang obrolan', {
-                    module: 'chat',
-                    userId: user.id,
-                    roomId,
-                });
-                set.status = 403;
-                set.headers['HX-Redirect'] = '/';
-                return '';
-            }
-
-            const previousStates = await roomService.getMemberReadStates(roomId);
-            const readAt = await roomService.markRoomAsRead(roomId, user.id);
-            await broadcastReadReceipts(roomId, user.id, previousStates, readAt);
-
-            const [initialMessages, roomInfo, role] = await Promise.all([
-                messageService.getChatMessages(roomId, { limit: 20 }),
-                roomService.getRoomAndOpponent(roomId, user.id, getOnlineUserIds()),
-                roomService.getMemberRole(roomId, user.id),
-            ]);
-
-            const canModerate =
-                roomInfo?.type === 'group' && (role === 'owner' || role === 'admin');
-
-            return ChatPanel({
-                messages: initialMessages,
-                currentUserId: user.id,
-                canModerate,
-                room: {
-                    id: roomInfo?.id || roomId,
-                    name: roomInfo?.name || '',
-                    type: roomInfo?.type || 'direct',
-                    opponentId: roomInfo?.opponentId || '',
-                    opponentName: roomInfo?.opponentName || '',
-                    opponentAvatarUrl: roomInfo?.opponentAvatarUrl ?? null,
-                    opponentLastSeenAt: roomInfo?.opponentLastSeenAt ?? null,
-                    isOpponentOnline: roomInfo?.isOpponentOnline || false,
-                    memberCount: roomInfo?.memberCount || 2,
-                    isMuted: roomInfo?.isMuted || false,
-                    readUpTo: roomInfo?.readUpTo ?? null,
-                },
-            });
-        } catch (error) {
-            logger.error('Gagal memuat ruang obrolan', { module: 'chat', roomId, error });
-            return new Response('Terjadi kesalahan pada server', { status: 500 });
+        {
+            body: directRoomBodySchema,
+            error({ code, error, set }) {
+                if (code === 'VALIDATION') {
+                    set.status = 422;
+                    return formatValidationError(error, 'Data obrolan langsung tidak valid');
+                }
+            },
         }
-    })
-    .post(
-        '/room/:roomId/read',
-        async ({ params: { roomId }, user, set }) => {
+    )
+    .get(
+        '/:roomId',
+        async ({ params: { roomId }, set, user }) => {
             if (!user) {
                 set.status = 401;
-                return '';
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
-            const isMember = await roomService.isUserInRoom(user.id, roomId);
-            if (!isMember) {
-                set.status = 403;
-                return '';
+
+            try {
+                const isMember = await roomService.isUserInRoom(user.id, roomId);
+                if (!isMember) {
+                    logger.warn('Akses ditolak ke ruang obrolan', {
+                        module: 'chat',
+                        userId: user.id,
+                        roomId,
+                    });
+                    set.status = 403;
+                    return { error: 'Anda tidak memiliki akses ke ruang obrolan ini' };
+                }
+
+                const room = await roomService.getRoomAndOpponent(
+                    roomId,
+                    user.id,
+                    getOnlineUserIds()
+                );
+                if (!room) {
+                    set.status = 404;
+                    return { error: 'Ruang obrolan tidak ditemukan' };
+                }
+
+                return { room };
+            } catch (error) {
+                logger.error('Gagal memuat detail ruang obrolan', {
+                    module: 'chat',
+                    roomId,
+                    error,
+                });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server' };
             }
-            const previousStates = await roomService.getMemberReadStates(roomId);
-            const readAt = await roomService.markRoomAsRead(roomId, user.id);
-            await broadcastReadReceipts(roomId, user.id, previousStates, readAt);
-            return new Response(null, { status: 204 });
         },
         { params: roomParamsSchema }
     )
     .post(
-        '/room/:roomId/mute',
+        '/:roomId/read',
         async ({ params: { roomId }, user, set }) => {
             if (!user) {
                 set.status = 401;
-                return '';
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
             const isMember = await roomService.isUserInRoom(user.id, roomId);
             if (!isMember) {
                 set.status = 403;
-                return 'Akses ditolak';
+                return { error: 'Akses ditolak' };
+            }
+            const previousStates = await roomService.getMemberReadStates(roomId);
+            const readAt = await roomService.markRoomAsRead(roomId, user.id);
+            await broadcastReadReceipts(roomId, user.id, previousStates, readAt);
+            return { ok: true, readAt };
+        },
+        { params: roomParamsSchema }
+    )
+    .post(
+        '/:roomId/mute',
+        async ({ params: { roomId }, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
+            const isMember = await roomService.isUserInRoom(user.id, roomId);
+            if (!isMember) {
+                set.status = 403;
+                return { error: 'Akses ditolak' };
             }
             const currentlyMuted = await roomService.isRoomMuted(roomId, user.id);
             const nextMuted = !currentlyMuted;
             await roomService.setRoomMuted(roomId, user.id, nextMuted);
-            return MuteButtonPartial({ roomId, isMuted: nextMuted, includeOob: true });
+            return { ok: true, isMuted: nextMuted };
         },
         { params: roomParamsSchema }
-    )
-    .get(
-        '/room/:roomId/search',
-        async ({ params: { roomId }, query: { q }, user, set }) => {
-            if (!user) {
-                set.status = 401;
-                return '';
-            }
-            const isMember = await roomService.isUserInRoom(user.id, roomId);
-            if (!isMember) {
-                set.status = 403;
-                return 'Akses ditolak';
-            }
-            const results = await messageService.searchMessages(roomId, q);
-            return MessageSearchResults({ query: q, results });
-        },
-        { params: roomParamsSchema, query: searchMessagesQuerySchema }
     );

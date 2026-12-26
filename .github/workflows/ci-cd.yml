@@ -29,34 +29,38 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install dependencies
+      - name: Install backend dependencies
         working-directory: backend
         run: bun install --frozen-lockfile
 
-      - name: Build CSS (Tailwind)
-        working-directory: backend
-        run: bunx @tailwindcss/cli -i ./public/input.css -o ./public/style.css --minify
-
-      - name: Lint (Biome)
+      - name: Lint backend (Biome)
         working-directory: backend
         run: bun run lint
 
-      - name: Typecheck (TypeScript)
+      - name: Typecheck backend (TypeScript)
         working-directory: backend
         run: bun run typecheck
 
-      - name: Verify HTMX v4 compatibility
-        working-directory: backend
-        run: bunx htmx.org upgrade-check --ext .tsx -- ./src ./public
-
-      - name: Run unit & integration tests
+      - name: Run backend unit & integration tests
         working-directory: backend
         env:
           NODE_ENV: test
         run: bun test
 
-      - name: Build CSS & self-contained server binary
+      - name: Build self-contained backend server binary
         working-directory: backend
+        run: bun run build
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+
+      - name: Lint frontend (oxlint)
+        working-directory: frontend
+        run: bun run lint
+
+      - name: Build & typecheck frontend (Vite + TypeScript)
+        working-directory: frontend
         run: bun run build
 
       - name: Validate deployment secrets

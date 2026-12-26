@@ -6,7 +6,7 @@
         "useIgnoreFile": false
     },
     "files": {
-        "includes": ["src/**/*.ts", "src/**/*.tsx", "public/js/**/*.js", "drizzle.config.ts"]
+        "includes": ["src/**/*.ts", "drizzle.config.ts"]
     },
     "formatter": {
         "enabled": true,
@@ -36,16 +36,6 @@
             "correctness": {
                 "noUnusedImports": "error",
                 "noUnusedVariables": "error"
-            },
-            "a11y": {
-                "noSvgWithoutTitle": "off",
-                "useButtonType": "warn",
-                "noAutofocus": "off",
-                "noLabelWithoutControl": "off",
-                "useSemanticElements": "off",
-                "useKeyWithClickEvents": "off",
-                "noStaticElementInteractions": "off",
-                "noNoninteractiveTabindex": "off"
             }
         }
     },
@@ -56,26 +46,6 @@
                 "rules": {
                     "suspicious": {
                         "noConsole": "off"
-                    }
-                }
-            }
-        },
-        {
-            "includes": ["public/js/**/*.js"],
-            "linter": {
-                "rules": {
-                    "correctness": {
-                        "noUnusedVariables": "off"
-                    }
-                }
-            }
-        },
-        {
-            "includes": ["src/**/*.tsx"],
-            "linter": {
-                "rules": {
-                    "correctness": {
-                        "noUnusedImports": "off"
                     }
                 }
             }

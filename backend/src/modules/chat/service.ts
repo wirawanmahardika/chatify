@@ -18,14 +18,13 @@ export class ChatService {
 
     canSendMessageInRoom = messageService.canSendMessageInRoom.bind(messageService);
     canAccessUpload = messageService.canAccessUpload.bind(messageService);
-    getRoomHistory = messageService.getRoomHistory.bind(messageService);
     createMessage = messageService.createMessage.bind(messageService);
     getChatMessages = messageService.getChatMessages.bind(messageService);
+    getChatMessagesPage = messageService.getChatMessagesPage.bind(messageService);
     getChatMessageById = messageService.getChatMessageById.bind(messageService);
     editMessage = messageService.editMessage.bind(messageService);
     deleteMessage = messageService.deleteMessage.bind(messageService);
     toggleReaction = messageService.toggleReaction.bind(messageService);
-    searchMessages = messageService.searchMessages.bind(messageService);
 }
 
 export const chatService = new ChatService();

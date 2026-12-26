@@ -1,5 +1,7 @@
 import { Elysia } from 'elysia';
 import { logger } from '../../../infra/logger';
+import { e2eeRateLimiter } from '../../../infra/rateLimit';
+import { formatValidationError } from '../../../shared/http';
 import { sessionPlugin } from '../../auth/session';
 import { ChatServiceError } from '../errors';
 import {
@@ -10,16 +12,16 @@ import {
 } from '../model';
 import { e2eeService } from '../services/e2ee.service';
 
-export const e2eeRoutes = new Elysia()
+export const e2eeRoutes = new Elysia({ prefix: '/api/e2ee' })
     .use(sessionPlugin)
-    .get('/e2ee/me', async ({ set, user }) => {
+    .get('/me', async ({ set, user }) => {
         if (!user) {
             set.status = 401;
             return { error: 'Silakan masuk terlebih dahulu' };
         }
         return e2eeService.getMyKeyInfo(user.id);
     })
-    .get('/e2ee/backup', async ({ set, user }) => {
+    .get('/backup', async ({ set, user }) => {
         if (!user) {
             set.status = 401;
             return { error: 'Silakan masuk terlebih dahulu' };
@@ -28,11 +30,19 @@ export const e2eeRoutes = new Elysia()
         return { encryptedPrivateKey };
     })
     .post(
-        '/e2ee/keys',
+        '/keys',
         async ({ body, set, user }) => {
             if (!user) {
                 set.status = 401;
                 return { error: 'Silakan masuk terlebih dahulu' };
+            }
+            const limit = e2eeRateLimiter.check(`keys:${user.id}`);
+            if (!limit.allowed) {
+                set.status = 429;
+                set.headers['Retry-After'] = String(limit.retryAfterSeconds);
+                return {
+                    error: `Terlalu banyak permintaan E2EE. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
             try {
                 await e2eeService.saveIdentityKeys(user.id, body);
@@ -52,17 +62,25 @@ export const e2eeRoutes = new Elysia()
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return { error: error.message || 'Kunci enkripsi tidak valid' };
+                    return formatValidationError(error, 'Kunci enkripsi tidak valid');
                 }
             },
         }
     )
     .post(
-        '/e2ee/reset',
+        '/reset',
         async ({ body, set, user }) => {
             if (!user) {
                 set.status = 401;
                 return { error: 'Silakan masuk terlebih dahulu' };
+            }
+            const limit = e2eeRateLimiter.check(`reset:${user.id}`);
+            if (!limit.allowed) {
+                set.status = 429;
+                set.headers['Retry-After'] = String(limit.retryAfterSeconds);
+                return {
+                    error: `Terlalu banyak permintaan reset kunci. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
             try {
                 const rotatedRooms = await e2eeService.resetIdentityKeys(user.id, body);
@@ -82,13 +100,13 @@ export const e2eeRoutes = new Elysia()
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return { error: error.message || 'Kunci publik baru tidak valid' };
+                    return formatValidationError(error, 'Kunci publik baru tidak valid');
                 }
             },
         }
     )
     .get(
-        '/e2ee/room/:roomId',
+        '/rooms/:roomId',
         async ({ params: { roomId }, set, user }) => {
             if (!user) {
                 set.status = 401;
@@ -114,11 +132,19 @@ export const e2eeRoutes = new Elysia()
         { params: roomParamsSchema }
     )
     .post(
-        '/e2ee/room/:roomId/keys',
+        '/rooms/:roomId/keys',
         async ({ params: { roomId }, body, set, user }) => {
             if (!user) {
                 set.status = 401;
                 return { error: 'Silakan masuk terlebih dahulu' };
+            }
+            const limit = e2eeRateLimiter.check(`distribute:${user.id}`);
+            if (!limit.allowed) {
+                set.status = 429;
+                set.headers['Retry-After'] = String(limit.retryAfterSeconds);
+                return {
+                    error: `Terlalu banyak permintaan distribusi kunci. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
             try {
                 const count = await e2eeService.distributeRoomKeys(roomId, user.id, body);
@@ -144,7 +170,7 @@ export const e2eeRoutes = new Elysia()
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return { error: error.message || 'Data kunci ruang tidak valid' };
+                    return formatValidationError(error, 'Data kunci ruang tidak valid');
                 }
             },
         }

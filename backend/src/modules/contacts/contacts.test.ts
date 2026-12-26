@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'bun:test';
 import { createApp } from '../../app';
 import { db, friendshipsTable, sessionsTable, usersTable } from '../../infra/db';
 import { authService } from '../auth/service';
+import { profileService } from '../profile/service';
 import { addFriendshipBodySchema } from './model';
 import { ContactError, contactService } from './service';
 
@@ -18,8 +19,16 @@ describe('Contacts Module', () => {
     });
 
     it('mencegah tambah diri sendiri dan menampilkan kontak dua arah setelah diterima', async () => {
-        const userA = await authService.register({ username: 'user_a', password: 'password123' });
-        const userB = await authService.register({ username: 'user_b', password: 'password123' });
+        const userA = await authService.register({
+            email: 'a@example.com',
+            username: 'user_a',
+            password: 'password123',
+        });
+        const userB = await authService.register({
+            email: 'b@example.com',
+            username: 'user_b',
+            password: 'password123',
+        });
 
         await expect(contactService.addFriendship(userA.id, userA.id)).rejects.toThrow(
             ContactError
@@ -36,16 +45,32 @@ describe('Contacts Module', () => {
         const contactsA = await contactService.getContacts(userA.id);
         const contactsB = await contactService.getContacts(userB.id);
 
-        expect(contactsA).toEqual([{ id: userB.id, username: 'user_b' }]);
-        expect(contactsB).toEqual([{ id: userA.id, username: 'user_a' }]);
+        expect(contactsA).toEqual([
+            { id: userB.id, username: 'user_b', displayName: null, avatarUrl: null },
+        ]);
+        expect(contactsB).toEqual([
+            { id: userA.id, username: 'user_a', displayName: null, avatarUrl: null },
+        ]);
     });
 
-    it('dapat mencari teman via username (>=3 karakter) atau Kode Pertemanan dan membatalkan permintaan', async () => {
+    it('dapat mencari teman via username, email, atau Kode Pertemanan dan mengecualikan akun soft-deleted', async () => {
         const userA = await authService.register({
+            email: 'andi@example.com',
             username: 'andi_satu',
             password: 'password123',
         });
-        const userB = await authService.register({ username: 'budi_dua', password: 'password123' });
+        const userB = await authService.register({
+            email: 'budi@example.com',
+            username: 'budi_dua',
+            displayName: 'Budi Wijaya',
+            password: 'password123',
+        });
+        const deletedUser = await authService.register({
+            email: 'budi.hapus@example.com',
+            username: 'budi_hapus',
+            password: 'password123',
+        });
+        await profileService.softDeleteAccount(deletedUser.id, 'password123');
 
         await expect(contactService.searchUsers(userA.id, 'bu')).rejects.toThrow(ContactError);
 
@@ -55,24 +80,29 @@ describe('Contacts Module', () => {
                 id: userB.id,
                 friendCode: userB.friendCode,
                 username: 'budi_dua',
+                displayName: 'Budi Wijaya',
                 avatarUrl: null,
+                bio: null,
                 relationStatus: 'none',
             },
         ]);
+
+        const byEmail = await contactService.searchUsers(userA.id, 'BUDI@Example.com');
+        expect(byEmail).toHaveLength(1);
+        expect(byEmail[0].id).toBe(userB.id);
 
         const byFriendCode = await contactService.searchUsers(
             userA.id,
             userB.friendCode.toLowerCase().replace('-', '')
         );
-        expect(byFriendCode).toEqual([
-            {
-                id: userB.id,
-                friendCode: userB.friendCode,
-                username: 'budi_dua',
-                avatarUrl: null,
-                relationStatus: 'none',
-            },
-        ]);
+        expect(byFriendCode).toHaveLength(1);
+        expect(byFriendCode[0].id).toBe(userB.id);
+
+        // User yang sudah dihapus tidak dapat diundang atau ditambahkan
+        expect(await contactService.getInvitePreview(userA.id, deletedUser.friendCode)).toBeNull();
+        await expect(contactService.addFriendship(userA.id, deletedUser.id)).rejects.toThrow(
+            ContactError
+        );
 
         await contactService.addFriendship(userA.id, userB.id);
         const afterRequest = await contactService.searchUsers(userA.id, 'budi');
@@ -84,8 +114,16 @@ describe('Contacts Module', () => {
     });
 
     it('dapat memblokir dan membuka blokir hanya oleh pelaku blokir', async () => {
-        const userA = await authService.register({ username: 'blk_a', password: 'password123' });
-        const userB = await authService.register({ username: 'blk_b', password: 'password123' });
+        const userA = await authService.register({
+            email: 'blka@example.com',
+            username: 'blk_a',
+            password: 'password123',
+        });
+        const userB = await authService.register({
+            email: 'blkb@example.com',
+            username: 'blk_b',
+            password: 'password123',
+        });
 
         await contactService.addFriendship(userA.id, userB.id);
         await contactService.updateStatusFriendship(userB.id, userA.id, 'accepted');
@@ -103,37 +141,82 @@ describe('Contacts Module', () => {
         expect(await contactService.isBlockedBetween(userA.id, userB.id)).toBe(false);
     });
 
-    it('GET /contact/invite/:code dan GET /contact/search merender halaman dan hasil pencarian dengan aman', async () => {
-        const userA = await authService.register({ username: 'taro_1', password: 'password123' });
-        await authService.register({ username: 'sinta_2', password: 'password123' });
+    it('Endpoint JSON /api/contacts/* bekerja end-to-end', async () => {
+        const userA = await authService.register({
+            email: 'taro@example.com',
+            username: 'taro_1',
+            password: 'password123',
+        });
+        const userB = await authService.register({
+            email: 'sinta@example.com',
+            username: 'sinta_2',
+            password: 'password123',
+        });
 
         const app = createApp();
-        const loginRes = await app.handle(
-            new Request('http://localhost/auth/login', {
+        const loginB = await app.handle(
+            new Request('http://localhost/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username: 'sinta_2', password: 'password123' }),
+                body: JSON.stringify({ identifier: 'sinta@example.com', password: 'password123' }),
             })
         );
-        const cookieHeader = loginRes.headers.get('set-cookie')!;
+        const cookieB = loginB.headers.get('set-cookie')!;
+
+        const loginA = await app.handle(
+            new Request('http://localhost/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ identifier: 'taro_1', password: 'password123' }),
+            })
+        );
+        const cookieA = loginA.headers.get('set-cookie')!;
 
         const searchRes = await app.handle(
-            new Request('http://localhost/contact/search?q=taro', {
-                headers: { Cookie: cookieHeader },
+            new Request('http://localhost/api/contacts/search?q=taro', {
+                headers: { Cookie: cookieB },
             })
         );
-        const searchHtml = await searchRes.text();
         expect(searchRes.status).toBe(200);
-        expect(searchHtml).toContain('taro_1');
+        const searchJson = await searchRes.json();
+        expect(searchJson.results[0].username).toBe('taro_1');
 
         const inviteRes = await app.handle(
-            new Request(`http://localhost/contact/invite/${userA.friendCode}`, {
-                headers: { Cookie: cookieHeader },
+            new Request(`http://localhost/api/contacts/invite/${userA.friendCode}`, {
+                headers: { Cookie: cookieB },
             })
         );
-        const inviteHtml = await inviteRes.text();
         expect(inviteRes.status).toBe(200);
-        expect(inviteHtml).toContain('taro_1');
-        expect(inviteHtml).toContain('Kirim Permintaan Pertemanan');
+        const inviteJson = await inviteRes.json();
+        expect(inviteJson.isSelf).toBe(false);
+        expect(inviteJson.target.id).toBe(userA.id);
+
+        const sendReq = await app.handle(
+            new Request('http://localhost/api/contacts/requests', {
+                method: 'POST',
+                headers: { Cookie: cookieB, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: userA.id }),
+            })
+        );
+        expect(sendReq.status).toBe(201);
+
+        const acceptReq = await app.handle(
+            new Request(`http://localhost/api/contacts/requests/${userB.id}`, {
+                method: 'PATCH',
+                headers: { Cookie: cookieA, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: 'accepted' }),
+            })
+        );
+        expect(acceptReq.status).toBe(200);
+
+        const listRes = await app.handle(
+            new Request('http://localhost/api/contacts', {
+                headers: { Cookie: cookieB },
+            })
+        );
+        expect(listRes.status).toBe(200);
+        const listJson = await listRes.json();
+        expect(listJson.contacts).toHaveLength(1);
+        expect(listJson.contacts[0].oppositeId).toBe(userA.id);
     });
 });

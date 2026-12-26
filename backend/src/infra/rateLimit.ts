@@ -74,20 +74,32 @@ export class RateLimiter {
     }
 }
 
-export function getClientIp(request: Request): string {
-    const forwarded = request.headers.get('x-forwarded-for');
-    if (forwarded) {
-        const first = forwarded.split(',')[0]?.trim();
-        if (first) return first;
+export function getClientIp(request: Request, trustProxy: boolean = config.TRUST_PROXY): string {
+    if (trustProxy) {
+        const forwarded = request.headers.get('x-forwarded-for');
+        if (forwarded) {
+            const first = forwarded.split(',')[0]?.trim();
+            if (first) return first;
+        }
+        const realIp = request.headers.get('x-real-ip')?.trim();
+        if (realIp) return realIp;
     }
-    const realIp = request.headers.get('x-real-ip')?.trim();
-    if (realIp) return realIp;
     return 'local';
 }
 
 export const authRateLimiter = new RateLimiter({
     windowMs: 5 * 60 * 1000,
     max: 15,
+});
+
+export const profileSensitiveRateLimiter = new RateLimiter({
+    windowMs: 5 * 60 * 1000,
+    max: 10,
+});
+
+export const e2eeRateLimiter = new RateLimiter({
+    windowMs: 60 * 1000,
+    max: 30,
 });
 
 export const uploadRateLimiter = new RateLimiter({

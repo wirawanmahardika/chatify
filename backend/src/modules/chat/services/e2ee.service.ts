@@ -153,6 +153,11 @@ export class E2EEService {
         };
     }
 
+    /**
+     * Mendistribusikan kunci ruang yang sudah di-wrap untuk anggota yang belum memilikinya.
+     * Menggunakan `onConflictDoNothing` agar anggota lain tidak bisa menimpa kunci
+     * milik anggota yang sudah ada pada `keyVersion` yang sama.
+     */
     async distributeRoomKeys(
         roomId: string,
         actorId: string,
@@ -162,6 +167,13 @@ export class E2EEService {
         if (!role) {
             throw new ChatServiceError('Anda tidak memiliki akses ke ruang obrolan ini', 403);
         }
+
+        const [room] = await db
+            .select({ currentKeyVersion: roomsTable.currentKeyVersion })
+            .from(roomsTable)
+            .where(eq(roomsTable.id, roomId))
+            .limit(1);
+        const currentKeyVersion = room?.currentKeyVersion ?? 1;
 
         const targetIds = [...new Set(dto.keys.map((k) => k.userId))];
         const validMembers = await db
@@ -175,15 +187,19 @@ export class E2EEService {
             );
         const validMemberSet = new Set(validMembers.map((m) => m.userId));
 
-        const validEntries = dto.keys.filter((k) => validMemberSet.has(k.userId));
+        const validEntries = dto.keys.filter(
+            (k) => validMemberSet.has(k.userId) && k.keyVersion <= currentKeyVersion
+        );
         if (validEntries.length === 0) {
             throw new ChatServiceError('Tidak ada anggota ruang obrolan yang valid', 400);
         }
 
         const now = new Date();
+        let insertedCount = 0;
         db.transaction((tx) => {
             for (const entry of validEntries) {
-                tx.insert(roomKeysTable)
+                const inserted = tx
+                    .insert(roomKeysTable)
                     .values({
                         roomId,
                         userId: entry.userId,
@@ -192,19 +208,16 @@ export class E2EEService {
                         keyVersion: entry.keyVersion,
                         createdAt: now,
                     })
-                    .onConflictDoUpdate({
+                    .onConflictDoNothing({
                         target: [
                             roomKeysTable.roomId,
                             roomKeysTable.userId,
                             roomKeysTable.keyVersion,
                         ],
-                        set: {
-                            encryptedKey: entry.encryptedKey,
-                            senderPublicKey: entry.senderPublicKey,
-                            createdAt: now,
-                        },
                     })
-                    .run();
+                    .returning({ userId: roomKeysTable.userId })
+                    .all();
+                insertedCount += inserted.length;
             }
         });
 
@@ -212,9 +225,9 @@ export class E2EEService {
             module: 'chat',
             userId: actorId,
             roomId,
-            count: validEntries.length,
+            count: insertedCount,
         });
-        return validEntries.length;
+        return insertedCount;
     }
 }
 

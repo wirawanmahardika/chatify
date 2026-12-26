@@ -1,7 +1,3 @@
----
-trigger: always_on
----
-
 # Coding Style & Technical Conventions
 
 ## TypeScript
@@ -10,34 +6,30 @@ trigger: always_on
 - Infer request/domain types from Zod schemas using `z.infer<typeof schema>` in `model.ts` instead of duplicating interfaces manually.
 - Use `import type` when importing types only.
 
-## Elysia & Validation (Zod Only)
+## Backend: Elysia & Validation (Zod Only)
 
-- Use **Zod** (`zod`) exclusively for all validation—environment config (`src/config.ts`), route inputs (`body`, `query`, `params`), and domain schemas in `model.ts`. Do not use Elysia TypeBox (`t`).
-- Read environment variables exclusively from `config` in `src/config.ts` rather than accessing `process.env` directly across modules.
-- For HTMX-triggered redirects on form/action endpoints, set `set.headers['HX-Redirect'] = '...'`; for standard navigation redirects, use Elysia's `redirect(...)`.
+- Use **Zod** (`zod`) exclusively for all validation—environment config (`backend/src/config.ts`), route inputs (`body`, `query`, `params`), and WebSocket event payloads. Do not use Elysia TypeBox (`t`).
+- Read environment variables exclusively from `config` in `backend/src/config.ts` rather than accessing `process.env` directly across modules.
+- Return consistent JSON error payloads `{ error: string, fieldErrors?: Record<string, string[]> }` with appropriate HTTP status codes (`400`, `401`, `403`, `404`, `409`, `422`, `429`, `500`).
 - Return user-facing validation and error messages in **Indonesian**.
 
 ## Database (SQLite & Drizzle ORM)
 
-- Use **SQLite** via Bun's built-in `bun:sqlite` driver with Drizzle ORM (`drizzle-orm/sqlite-core` tables in `src/infra/schema.ts`, `drizzle-orm/bun-sqlite` client in `src/infra/db.ts`); do not introduce PostgreSQL or other database servers.
+- Use **SQLite** via Bun's built-in `bun:sqlite` driver with Drizzle ORM (`drizzle-orm/sqlite-core` in `backend/src/infra/schema.ts`, `drizzle-orm/bun-sqlite` in `backend/src/infra/db.ts`).
 - Keep SQLite pragmas enabled (`foreign_keys = ON`, `journal_mode = WAL`, `busy_timeout`) and use `db.transaction(...)` for multi-statement writes.
-- Always import `db` and table definitions (`*Table`) from `src/infra/db.ts`.
-- Keep all Drizzle queries inside `service.ts` files, not inside route handlers (`index.ts`) or JSX views (`views.tsx`).
-- Pair `drizzle-orm` with **Zod** validations (e.g., `drizzle-zod` or Zod schemas aligned with database tables) whenever possible.
-- When modifying `src/infra/schema.ts`, generate Drizzle migrations in `drizzle/` (`bun run db:generate`) rather than altering the database manually.
+- Always import `db` and table definitions (`*Table`) from `backend/src/infra/db.ts`.
+- Keep all Drizzle queries inside `service.ts` files, not inside route handlers.
+- When modifying `backend/src/infra/schema.ts`, generate Drizzle migrations in `backend/drizzle/` (`cd backend && bun run db:generate`).
 
-## Views & Frontend (JSX, HTMX v4, Alpine.js, Tailwind, DaisyUI)
+## Frontend (React 19, Vite 8, Tailwind CSS v4, DaisyUI v5)
 
-- Use **HTMX v4** and **Alpine.js** installed via the package manager, not manually vendored static files.
-- **HTMX v4 First**: Prioritize and utilize all native **HTMX v4** features before using Alpine.js or other client-side libraries. Only reach for Alpine.js or custom JavaScript when HTMX v4 does not provide the required capability.
-- Use `@elysiajs/html` (`Html`) JSX pragma as configured in `tsconfig.json` (`jsxFactory: "Html.createElement"`, `jsxFragmentFactory: "Html.Fragment"`).
-- Wrap full pages with `Layout` from `src/shared/views/layout.tsx` and enable only the scripts needed (`alpine`, `htmx`, `htmxWebSocket`, `customScript`).
-- Return partial JSX components from `views.tsx` for HTMX swaps and error fragments instead of building raw HTML strings.
-- Style components using Tailwind CSS v4 and DaisyUI v5 utility classes; put custom CSS only in `public/input.css`.
-- Follow HTMX v4 conventions documented in `.agents/skills/htmx-*` (copied from `node_modules/htmx.org/dist/skills/`): use colon-separated events (`htmx:before:request`, `htmx:after:request`, `htmx:config:request`, `hx-on:htmx:*`), `event.detail.ctx.request` for request mutation, explicit `:inherited` modifier where inheritance is needed, `hx-ignore` instead of HTMX 2's `hx-disable`, and `bunx htmx.org upgrade-check --ext .tsx -- ./src ./public` to verify compatibility.
+- Use **React 19** functional components with TypeScript, **TanStack Query** for server state, **Zustand** for client UI/session state, and **Dexie.js** for local-first encrypted message cache & search.
+- Style components with canonical **Tailwind CSS v4** classes and **DaisyUI v5** utilities.
+- Never silently fall back to plaintext when E2EE encryption fails; always surface a clear Indonesian error/status message.
+- Revoke any created `Blob` object URLs (`URL.revokeObjectURL`) when unmounting or replacing decrypted media.
 
 ## Logging
 
-- Use a lightweight shared logger wrapper in `src/infra/logger.ts` instead of calling `console.log`, `console.warn`, or `console.error` directly across modules.
-- Include structured context fields (e.g., `module`, `userId`, `roomId`, `error`) and appropriate log levels (`debug`, `info`, `warn`, `error`), gating verbose `debug` logs based on `config.NODE_ENV`.
-- Emit structured JSON logs to `stdout`/`stderr` only (12-Factor style, collected by systemd/journald)—do not write log files to disk.
+- Use the structured JSON logger in `backend/src/infra/logger.ts` instead of calling `console.log`, `console.warn`, or `console.error` directly across backend modules.
+- Include structured context fields (`module`, `userId`, `roomId`, `error`) and gate `debug` logs by `config.NODE_ENV`.
+- Never log secrets, plaintext passwords, `passwordHash`, session IDs, cookies, or tokens.

@@ -1,40 +1,44 @@
 # Chatify Project Guidelines
 
-Chatify is a real-time chat web application built with **Bun**, **Elysia**, **SQLite**, **Drizzle ORM**, **Zod**, **HTMX v4**, **Alpine.js**, and **Tailwind CSS v4 + DaisyUI v5** using server-rendered JSX.
+Chatify is a real-time chat web application (WhatsApp Web style, email/username based without requiring a phone number) split into two directories:
+
+- `backend/` — **Bun**, **Elysia**, **SQLite** (`bun:sqlite`), **Drizzle ORM**, **Zod** (REST JSON API + WebSocket JSON Hub)
+- `frontend/` — **React 19**, **Vite 8**, **TypeScript**, **Tailwind CSS v4 + DaisyUI v5**, **TanStack Query**, **Zustand**, **Dexie.js** (IndexedDB local-first cache & E2EE)
 
 ## Tech Stack
 
-- **Runtime**: Bun
-- **Web Framework**: Elysia (`elysia`, `@elysiajs/html`, `@elysia/static`)
-- **Database**: SQLite (`bun:sqlite`) + Drizzle ORM (`drizzle-orm`, `drizzle-kit`)
-- **Validation & Config**: **Zod** exclusively (`zod` for environment configuration in `src/config.ts`, request/domain validation, and Drizzle schema validation)
-- **Frontend**: Server-rendered JSX (`@kitajs/html`), **HTMX v4** (via package manager), **Alpine.js** (via package manager), Tailwind CSS v4 + DaisyUI v5
+- **Backend**: Bun, Elysia (`elysia`), SQLite (`bun:sqlite`) + Drizzle ORM (`drizzle-orm`, `drizzle-kit`), **Zod** exclusively (`zod` for env config in `backend/src/config.ts`, HTTP/WS validation, and domain schemas)
+- **Frontend**: React 19 + React Compiler, Vite 8, React Router, TanStack Query, Zustand, Dexie.js, Zod, Tailwind CSS v4 + DaisyUI v5, Lucide icons, Web Crypto API (E2EE)
 
 ## Project Structure
 
-- `src/index.ts` — Application entrypoint, cookie/HTML/static setup, and module registration
-- `src/config.ts` — Validated environment variables (`config` / `env`)
-- `src/modules/<feature>/` — Feature modules (`auth`, `profile`, `contacts`, `chat`):
-  - `index.ts` — Elysia routes and WebSocket handlers
+- `backend/src/index.ts` — Server entrypoint
+- `backend/src/app.ts` — Elysia app factory, security headers (strict CSP), cookies, and module registration
+- `backend/src/config.ts` — Validated environment variables (`config` / `env`)
+- `backend/src/modules/<feature>/` — Feature modules (`auth`, `profile`, `contacts`, `chat`):
+  - `index.ts` — Elysia HTTP/WebSocket routes
   - `model.ts` — Zod schemas (`z`) and inferred TypeScript types (`z.infer<typeof ...>`)
   - `service.ts` — Business logic and Drizzle database queries
-  - `views.tsx` — JSX pages and HTMX partial components
-- `src/infra/` — Infrastructure & technical I/O (`db.ts`, `schema.ts`, `seed.ts`, `storage.ts`, `logger.ts`, `rateLimit.ts`)
-- `src/shared/` — Pure cross-feature utilities (`idGenerator.ts`), app layout (`views/layout.tsx`), and reusable UI components (`components/*.tsx`)
-- `public/` — Static assets, custom client scripts (`public/js/`), `input.css`, and compiled `style.css`
-- `drizzle/` — Generated Drizzle SQL migrations and snapshots
+- `backend/src/infra/` — Infrastructure & technical I/O (`db.ts`, `schema.ts`, `seed.ts`, `storage.ts`, `logger.ts`, `rateLimit.ts`)
+- `backend/src/shared/` — Pure cross-feature utilities (`idGenerator.ts`, `http.ts`)
+- `backend/drizzle/` — Generated Drizzle SQL migrations and snapshots
+- `frontend/src/` — React SPA organized into `app/`, `lib/` (`api.ts`, `ws.ts`, `db.ts`, `crypto/`), `features/` (`auth`, `chat`, `contacts`, `profile`), and `shared/`
 
 ## Development Commands
 
-- `bun run dev` — Start the Elysia server in watch mode
-- `bun run tailwind` — Watch and compile `public/input.css` to `public/style.css`
-- `bun run build` — Build minified Tailwind CSS output
+- Backend (`cd backend`):
+  - `bun run dev` — Start Elysia API & WS server in watch mode
+  - `bun run check` — Run Biome lint, TypeScript typecheck, and `bun test`
+  - `bun run build` — Compile self-contained server binary
+- Frontend (`cd frontend`):
+  - `bun run dev` — Start Vite dev server (proxies `/api`, `/ws`, `/avatars`, `/uploads` to backend)
+  - `bun run lint` — Run `oxlint`
+  - `bun run build` — Run `tsc -b` and `vite build`
 
 ## Core Rules
 
-1. **Follow the module pattern**: New features belong in `src/modules/<feature>/` separated into `index.ts`, `model.ts`, `service.ts`, and `views.tsx`.
-2. **Keep routes thin**: `index.ts` handles HTTP/WebSocket routing, cookies, headers (e.g., `HX-Redirect`), and input validation; delegate business logic and DB queries to `service.ts`.
-3. **Database & Validation**: Use **SQLite** (`bun:sqlite`) with `drizzle-orm` (schema in `src/infra/schema.ts`, client in `src/infra/db.ts`, migrated via `drizzle/`) and **Zod** exclusively for all validation—pair Drizzle ORM with Zod validation whenever possible.
-4. **HTMX v4 First**: Use **HTMX v4** and **Alpine.js** from the package manager. Exhaust all built-in HTMX v4 features before introducing Alpine.js or other client-side libraries, and only use them when HTMX v4 does not provide the needed capability.
+1. **Follow the module pattern**: Backend features belong in `backend/src/modules/<feature>/` separated into `index.ts`, `model.ts`, and `service.ts`; frontend features belong in `frontend/src/features/<feature>/`.
+2. **Keep routes thin**: Backend `index.ts` / `routes/*.ts` handle HTTP/WS routing, cookies, status codes, and Zod validation; delegate business logic and DB queries to `service.ts`.
+3. **Database & Validation**: Use **SQLite** (`bun:sqlite`) with `drizzle-orm` (schema in `backend/src/infra/schema.ts`, migrated via `backend/drizzle/`) and **Zod** exclusively for all validation.
+4. **Strict E2EE & Security**: Never silently downgrade encrypted messages to plaintext; enforce anti-IDOR membership checks, rate limits, and strict CSP without `unsafe-eval`.
 5. **Language**: All user-facing UI text, validation messages, and error messages must be written in **Indonesian**.
-6. **Generated files**: Do not manually edit `public/style.css` (generated by Tailwind CLI).

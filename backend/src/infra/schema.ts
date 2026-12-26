@@ -122,6 +122,7 @@ export const messagesTable = sqliteTable(
     (table) => [
         index('messages_room_created_idx').on(table.roomId, table.createdAt),
         index('messages_room_id_idx').on(table.roomId, table.id),
+        index('messages_attachment_url_idx').on(table.attachmentUrl),
     ]
 );
 

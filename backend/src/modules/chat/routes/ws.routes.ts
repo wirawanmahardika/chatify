@@ -4,12 +4,26 @@ import { wsMessageRateLimiter } from '../../../infra/rateLimit';
 import { sessionPlugin, verifyWsToken } from '../../auth/session';
 import { profileService } from '../../profile/service';
 import { ChatServiceError } from '../errors';
-import { wsConnectQuerySchema, wsIncomingMessageSchema } from '../model';
-import { broadcastNewMessage, onlineUsers, states } from '../presence';
+import { type WsServerEvent, wsConnectQuerySchema, wsIncomingMessageSchema } from '../model';
+import {
+    broadcastNewMessage,
+    broadcastPresence,
+    broadcastReadReceipts,
+    broadcastRoomEvent,
+    onlineUsers,
+    states,
+} from '../presence';
 import { messageService } from '../services/message.service';
 import { roomService } from '../services/room.service';
-import { PresencePartial, TypingPartial } from '../views';
 import { isAllowedWsOrigin } from '../wsSecurity';
+
+function sendWsJson(ws: { send: (data: string) => unknown }, event: WsServerEvent) {
+    try {
+        ws.send(JSON.stringify(event));
+    } catch {
+        // Abaikan jika socket sudah tertutup
+    }
+}
 
 export const wsRoutes = new Elysia()
     .use(sessionPlugin)
@@ -19,14 +33,20 @@ export const wsRoutes = new Elysia()
                 module: 'chat',
                 origin: request.headers.get('origin') ?? 'missing',
             });
-            return new Response('Origin WebSocket tidak diizinkan', { status: 403 });
+            return new Response(JSON.stringify({ error: 'Origin WebSocket tidak diizinkan' }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json' },
+            });
         }
 
         if (!user || !sessionId) {
             logger.warn('Koneksi WebSocket ditolak: sesi tidak valid', {
                 module: 'chat',
             });
-            return new Response('Autentikasi diperlukan', { status: 401 });
+            return new Response(JSON.stringify({ error: 'Autentikasi diperlukan' }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' },
+            });
         }
 
         const parsedQuery = wsConnectQuerySchema.safeParse(query);
@@ -35,13 +55,17 @@ export const wsRoutes = new Elysia()
                 module: 'chat',
                 userId: user.id,
             });
-            return new Response('Token WebSocket tidak valid', { status: 403 });
+            return new Response(JSON.stringify({ error: 'Token WebSocket tidak valid' }), {
+                status: 403,
+                headers: { 'Content-Type': 'application/json' },
+            });
         }
     })
     .ws('/ws', {
         async open(ws) {
             const user = ws.data.user;
-            if (!user) {
+            const sessionId = ws.data.sessionId;
+            if (!user || !sessionId) {
                 ws.close();
                 return;
             }
@@ -56,6 +80,7 @@ export const wsRoutes = new Elysia()
             states.set(ws.id, {
                 ws,
                 user,
+                sessionId,
                 subscribedRooms,
             });
 
@@ -65,17 +90,25 @@ export const wsRoutes = new Elysia()
             onlineUsers.set(user.id, sockets);
 
             if (wasOffline) {
-                const html = await PresencePartial(user.id, true);
-                for (const roomId of subscribedRooms) {
-                    ws.publish(roomId, html);
-                }
+                broadcastPresence(subscribedRooms, user.id, true, null);
             }
         },
         async message(ws, data) {
             const clientState = states.get(ws.id);
             if (!clientState) return;
 
-            const parsed = wsIncomingMessageSchema.safeParse(data);
+            const rawPayload =
+                typeof data === 'string'
+                    ? (() => {
+                          try {
+                              return JSON.parse(data);
+                          } catch {
+                              return null;
+                          }
+                      })()
+                    : data;
+
+            const parsed = wsIncomingMessageSchema.safeParse(rawPayload);
             if (!parsed.success) {
                 logger.warn('Payload WebSocket tidak valid', {
                     module: 'chat',
@@ -85,10 +118,15 @@ export const wsRoutes = new Elysia()
             }
 
             const payload = parsed.data;
+            const user = clientState.user;
+
             switch (payload.type) {
-                case 'chatting': {
-                    const { roomId, message, replyToId } = payload;
-                    const user = clientState.user;
+                case 'ping': {
+                    sendWsJson(ws, { type: 'pong', serverTime: Date.now() });
+                    break;
+                }
+                case 'message:send': {
+                    const { roomId, content, replyToId, clientTempId } = payload;
 
                     const limit = wsMessageRateLimiter.check(user.id);
                     if (!limit.allowed) {
@@ -96,6 +134,12 @@ export const wsRoutes = new Elysia()
                             module: 'chat',
                             userId: user.id,
                             roomId,
+                        });
+                        sendWsJson(ws, {
+                            type: 'message:error',
+                            roomId,
+                            clientTempId,
+                            error: `Terlalu cepat mengirim pesan. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
                         });
                         return;
                     }
@@ -106,6 +150,12 @@ export const wsRoutes = new Elysia()
                             module: 'chat',
                             userId: user.id,
                             roomId,
+                        });
+                        sendWsJson(ws, {
+                            type: 'message:error',
+                            roomId,
+                            clientTempId,
+                            error: 'Anda tidak memiliki izin mengirim pesan di ruang ini',
                         });
                         return;
                     }
@@ -119,13 +169,16 @@ export const wsRoutes = new Elysia()
                         const created = await messageService.createMessage({
                             roomId,
                             userId: user.id,
-                            content: message,
+                            content,
                             replyToId,
                         });
 
                         const hydrated = await messageService.getChatMessageById(created.id);
                         if (hydrated) {
-                            await broadcastNewMessage(hydrated);
+                            broadcastNewMessage(hydrated, {
+                                senderId: user.id,
+                                clientTempId,
+                            });
                         }
                     } catch (error) {
                         if (error instanceof ChatServiceError) {
@@ -135,6 +188,12 @@ export const wsRoutes = new Elysia()
                                 roomId,
                                 reason: error.message,
                             });
+                            sendWsJson(ws, {
+                                type: 'message:error',
+                                roomId,
+                                clientTempId,
+                                error: error.message,
+                            });
                             return;
                         }
                         logger.error('Kesalahan saat menyimpan pesan WS', {
@@ -143,17 +202,38 @@ export const wsRoutes = new Elysia()
                             roomId,
                             error,
                         });
+                        sendWsJson(ws, {
+                            type: 'message:error',
+                            roomId,
+                            clientTempId,
+                            error: 'Gagal mengirim pesan, silakan coba lagi',
+                        });
                     }
                     break;
                 }
-                case 'typing': {
+                case 'typing:update': {
                     const { roomId, isTyping } = payload;
-                    const user = clientState.user;
-
                     const canSend = await messageService.canSendMessageInRoom(user.id, roomId);
                     if (!canSend) return;
 
-                    ws.publish(roomId, await TypingPartial(roomId, user.username, isTyping));
+                    broadcastRoomEvent(roomId, {
+                        type: 'typing:update',
+                        roomId,
+                        userId: user.id,
+                        username: user.username,
+                        displayName: user.displayName ?? null,
+                        isTyping,
+                    });
+                    break;
+                }
+                case 'room:read': {
+                    const { roomId } = payload;
+                    const isMember = await roomService.isUserInRoom(user.id, roomId);
+                    if (!isMember) return;
+
+                    const previousStates = await roomService.getMemberReadStates(roomId);
+                    const readAt = await roomService.markRoomAsRead(roomId, user.id);
+                    await broadcastReadReceipts(roomId, user.id, previousStates, readAt);
                     break;
                 }
             }
@@ -177,10 +257,7 @@ export const wsRoutes = new Elysia()
                 const lastSeenAt = await profileService
                     .updateLastSeen(user.id)
                     .catch(() => new Date());
-                const html = await PresencePartial(user.id, false, lastSeenAt);
-                for (const roomId of subscribedRooms) {
-                    ws.publish(roomId, html);
-                }
+                broadcastPresence(subscribedRooms, user.id, false, lastSeenAt);
             }
         },
     });

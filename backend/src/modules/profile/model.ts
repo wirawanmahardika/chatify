@@ -11,17 +11,20 @@ export const updateProfileBodySchema = z.object({
         .string()
         .trim()
         .max(50, 'Nama tampilan maksimal 50 karakter')
+        .nullable()
         .optional()
         .transform((val) => (val && val.length > 0 ? val : null)),
     bio: z
         .string()
         .trim()
         .max(200, 'Bio maksimal 200 karakter')
+        .nullable()
         .optional()
         .transform((val) => (val && val.length > 0 ? val : null)),
     email: z
         .union([
             z.literal(''),
+            z.null(),
             z
                 .string()
                 .trim()
@@ -35,6 +38,7 @@ export const updateProfileBodySchema = z.object({
         .string()
         .trim()
         .max(80, 'Status kustom maksimal 80 karakter')
+        .nullable()
         .optional()
         .transform((val) => (val && val.length > 0 ? val : null)),
 });
@@ -45,7 +49,7 @@ export const changePasswordBodySchema = z
         currentPassword: z.string().min(1, 'Kata sandi saat ini wajib diisi'),
         newPassword: z
             .string()
-            .min(6, 'Kata sandi baru minimal 6 karakter')
+            .min(8, 'Kata sandi baru minimal 8 karakter')
             .max(128, 'Kata sandi terlalu panjang'),
         confirmPassword: z.string().min(1, 'Konfirmasi kata sandi wajib diisi'),
     })

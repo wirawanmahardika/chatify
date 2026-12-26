@@ -2,12 +2,34 @@ import { Elysia } from 'elysia';
 import { config } from '../../../config';
 import { logger } from '../../../infra/logger';
 import { authRateLimiter, getClientIp } from '../../../infra/rateLimit';
-import { loginBodySchema, registerBodySchema } from '../model';
+import { socketBus } from '../../../infra/socketBus';
+import { formatValidationError } from '../../../shared/http';
+import { loginBodySchema, registerBodySchema, toAuthUser } from '../model';
 import { AuthError, authService } from '../service';
-import { AuthResponseError, LoginPage, RegisterView } from '../views';
+import { createWsToken, sessionPlugin } from '../session';
 
-export const authRoutes = new Elysia({ prefix: '/auth' })
-    .get('/login', () => LoginPage())
+export const authRoutes = new Elysia({ prefix: '/api/auth' })
+    .use(sessionPlugin)
+    .get('/me', ({ user, sessionId, set }) => {
+        if (!user || !sessionId) {
+            set.status = 401;
+            return { error: 'Silakan masuk terlebih dahulu' };
+        }
+        return {
+            user: toAuthUser(user),
+            sessionId,
+            wsToken: createWsToken(sessionId, user.id),
+        };
+    })
+    .post('/ws-token', ({ user, sessionId, set }) => {
+        if (!user || !sessionId) {
+            set.status = 401;
+            return { error: 'Silakan masuk terlebih dahulu' };
+        }
+        return {
+            wsToken: createWsToken(sessionId, user.id),
+        };
+    })
     .post(
         '/login',
         async ({ body, request, set, cookie: { session } }) => {
@@ -15,13 +37,13 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
             if (!limit.allowed) {
                 set.status = 429;
                 set.headers['Retry-After'] = String(limit.retryAfterSeconds);
-                return AuthResponseError(
-                    `Terlalu banyak percobaan masuk. Coba lagi dalam ${limit.retryAfterSeconds} detik.`
-                );
+                return {
+                    error: `Terlalu banyak percobaan masuk. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
 
             try {
-                const newSession = await authService.login(body, {
+                const { session: newSession, user } = await authService.login(body, {
                     userAgent: request.headers.get('user-agent'),
                     ipAddress: getClientIp(request),
                 });
@@ -34,14 +56,20 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
                     expires: newSession.expiresAt,
                     path: '/',
                 });
-                set.headers['HX-Redirect'] = '/';
-                return '';
+
+                return {
+                    user: toAuthUser(user),
+                    sessionId: newSession.id,
+                    wsToken: createWsToken(newSession.id, user.id),
+                };
             } catch (error) {
                 if (error instanceof AuthError) {
-                    return AuthResponseError(error.message);
+                    set.status = error.status;
+                    return { error: error.message };
                 }
                 logger.error('Kesalahan saat login', { module: 'auth', error });
-                return AuthResponseError('Terjadi kesalahan pada server, silakan coba lagi');
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server, silakan coba lagi' };
             }
         },
         {
@@ -49,34 +77,53 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return AuthResponseError(error.message || 'Data masuk tidak valid');
+                    return formatValidationError(error, 'Data masuk tidak valid');
                 }
             },
         }
     )
-    .get('/register', () => RegisterView())
     .post(
         '/register',
-        async ({ request, set, body }) => {
+        async ({ request, set, body, cookie: { session } }) => {
             const limit = authRateLimiter.check(`register:${getClientIp(request)}`);
             if (!limit.allowed) {
                 set.status = 429;
                 set.headers['Retry-After'] = String(limit.retryAfterSeconds);
-                return AuthResponseError(
-                    `Terlalu banyak percobaan pendaftaran. Coba lagi dalam ${limit.retryAfterSeconds} detik.`
-                );
+                return {
+                    error: `Terlalu banyak percobaan pendaftaran. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
 
             try {
-                await authService.register(body);
-                set.headers['HX-Redirect'] = '/auth/login';
-                return '';
+                const user = await authService.register(body);
+                const newSession = await authService.createSession(user.id, {
+                    userAgent: request.headers.get('user-agent'),
+                    ipAddress: getClientIp(request),
+                });
+
+                session.set({
+                    value: newSession.id,
+                    httpOnly: true,
+                    sameSite: 'strict',
+                    secure: config.NODE_ENV === 'production',
+                    expires: newSession.expiresAt,
+                    path: '/',
+                });
+
+                set.status = 201;
+                return {
+                    user: toAuthUser(user),
+                    sessionId: newSession.id,
+                    wsToken: createWsToken(newSession.id, user.id),
+                };
             } catch (error) {
                 if (error instanceof AuthError) {
-                    return AuthResponseError(error.message);
+                    set.status = error.status;
+                    return { error: error.message };
                 }
                 logger.error('Kesalahan saat registrasi', { module: 'auth', error });
-                return AuthResponseError('Terjadi kesalahan pada server, silakan coba lagi');
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server, silakan coba lagi' };
             }
         },
         {
@@ -84,19 +131,17 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return AuthResponseError(error.message || 'Data pendaftaran tidak valid');
+                    return formatValidationError(error, 'Data pendaftaran tidak valid');
                 }
             },
         }
     )
-    .post('/logout', async ({ cookie: { session }, request, set, redirect }) => {
+    .post('/logout', async ({ cookie: { session } }) => {
         if (session.value) {
-            await authService.logout(session.value as string);
+            const sid = session.value as string;
+            await authService.logout(sid);
+            socketBus.disconnectSession(sid, 'Anda telah keluar dari sesi ini');
             session.remove();
         }
-        if (request.headers.get('hx-request') === 'true') {
-            set.headers['HX-Redirect'] = '/auth/login';
-            return '';
-        }
-        return redirect('/auth/login');
+        return { ok: true };
     });

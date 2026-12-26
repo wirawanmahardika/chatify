@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, ne, or } from 'drizzle-orm';
 import { db, friendshipsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
 import { normalizeFriendCode } from '../../shared/idGenerator';
@@ -10,9 +10,12 @@ import type {
 } from './model';
 
 export class ContactError extends Error {
-    constructor(message: string) {
+    readonly status: number;
+
+    constructor(message: string, status = 400) {
         super(message);
         this.name = 'ContactError';
+        this.status = status;
     }
 }
 
@@ -48,27 +51,31 @@ export class ContactService {
         if (!q) return [];
 
         const normalizedCode = normalizeFriendCode(q);
-        if (!normalizedCode && q.length < 3) {
+        const isEmailLookup = q.includes('@');
+        if (!normalizedCode && !isEmailLookup && q.length < 3) {
             throw new ContactError(
-                'Masukkan minimal 3 karakter username atau Kode Pertemanan (contoh: K7M9-P4X2)'
+                'Masukkan minimal 3 karakter username, alamat email lengkap, atau Kode Pertemanan (contoh: K7M9-P4X2)'
             );
         }
+
+        const searchCondition = normalizedCode
+            ? eq(usersTable.friendCode, normalizedCode)
+            : isEmailLookup
+              ? eq(usersTable.email, q.toLowerCase())
+              : or(like(usersTable.username, `%${q}%`), like(usersTable.displayName, `%${q}%`));
 
         const matchedUsers = await db
             .select({
                 id: usersTable.id,
                 friendCode: usersTable.friendCode,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
                 avatarUrl: usersTable.avatarUrl,
+                bio: usersTable.bio,
             })
             .from(usersTable)
             .where(
-                and(
-                    ne(usersTable.id, currentUserId),
-                    normalizedCode
-                        ? eq(usersTable.friendCode, normalizedCode)
-                        : like(usersTable.username, `%${q}%`)
-                )
+                and(ne(usersTable.id, currentUserId), isNull(usersTable.deletedAt), searchCondition)
             )
             .orderBy(usersTable.username)
             .limit(10);
@@ -115,7 +122,9 @@ export class ContactService {
                 id: u.id,
                 friendCode: u.friendCode,
                 username: u.username,
-                avatarUrl: u.avatarUrl,
+                displayName: u.displayName ?? null,
+                avatarUrl: u.avatarUrl ?? null,
+                bio: u.bio ?? null,
                 relationStatus: relationMap.get(u.id) ?? 'none',
             }));
     }
@@ -132,10 +141,12 @@ export class ContactService {
                 id: usersTable.id,
                 friendCode: usersTable.friendCode,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
                 avatarUrl: usersTable.avatarUrl,
+                bio: usersTable.bio,
             })
             .from(usersTable)
-            .where(eq(usersTable.friendCode, normalizedCode))
+            .where(and(eq(usersTable.friendCode, normalizedCode), isNull(usersTable.deletedAt)))
             .limit(1);
 
         if (!target || target.id === currentUserId) return null;
@@ -157,7 +168,9 @@ export class ContactService {
             id: target.id,
             friendCode: target.friendCode,
             username: target.username,
-            avatarUrl: target.avatarUrl,
+            displayName: target.displayName ?? null,
+            avatarUrl: target.avatarUrl ?? null,
+            bio: target.bio ?? null,
             relationStatus,
         };
     }
@@ -170,23 +183,23 @@ export class ContactService {
         const [receiver] = await db
             .select({ id: usersTable.id })
             .from(usersTable)
-            .where(eq(usersTable.id, receiverId))
+            .where(and(eq(usersTable.id, receiverId), isNull(usersTable.deletedAt)))
             .limit(1);
 
         if (!receiver) {
-            throw new ContactError('Pengguna tidak ditemukan');
+            throw new ContactError('Pengguna tidak ditemukan', 404);
         }
 
         const relation = await this.getRelationBetween(senderId, receiverId);
         if (relation) {
             if (relation.status === 'accepted') {
-                throw new ContactError('Anda sudah berteman dengan pengguna ini');
+                throw new ContactError('Anda sudah berteman dengan pengguna ini', 409);
             }
             if (relation.status === 'pending') {
-                throw new ContactError('Permintaan pertemanan masih menunggu konfirmasi');
+                throw new ContactError('Permintaan pertemanan masih menunggu konfirmasi', 409);
             }
             if (relation.status === 'blocked') {
-                throw new ContactError('Tidak dapat mengirim permintaan pertemanan');
+                throw new ContactError('Tidak dapat mengirim permintaan pertemanan', 403);
             }
 
             await db
@@ -225,7 +238,7 @@ export class ContactService {
             .returning({ receiverId: friendshipsTable.receiverId });
 
         if (deleted.length === 0) {
-            throw new ContactError('Permintaan pertemanan tidak ditemukan');
+            throw new ContactError('Permintaan pertemanan tidak ditemukan', 404);
         }
     }
 
@@ -237,11 +250,11 @@ export class ContactService {
         const [target] = await db
             .select({ id: usersTable.id })
             .from(usersTable)
-            .where(eq(usersTable.id, targetUserId))
+            .where(and(eq(usersTable.id, targetUserId), isNull(usersTable.deletedAt)))
             .limit(1);
 
         if (!target) {
-            throw new ContactError('Pengguna tidak ditemukan');
+            throw new ContactError('Pengguna tidak ditemukan', 404);
         }
 
         const existing = await this.getRelationBetween(userId, targetUserId);
@@ -297,7 +310,7 @@ export class ContactService {
             .returning({ senderId: friendshipsTable.senderId });
 
         if (deleted.length === 0) {
-            throw new ContactError('Pengguna tidak ditemukan dalam daftar blokir Anda');
+            throw new ContactError('Pengguna tidak ditemukan dalam daftar blokir Anda', 403);
         }
 
         logger.info('Blokir pengguna dibuka', {
@@ -327,25 +340,33 @@ export class ContactService {
                 id: usersTable.id,
                 friendCode: usersTable.friendCode,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
                 avatarUrl: usersTable.avatarUrl,
+                customStatus: usersTable.customStatus,
             })
             .from(usersTable)
-            .where(inArray(usersTable.id, oppositeIds));
+            .where(and(inArray(usersTable.id, oppositeIds), isNull(usersTable.deletedAt)));
         const userMap = new Map(users.map((u) => [u.id, u]));
 
-        return rows.map((row) => {
-            const oppositeId = row.senderId === userId ? row.receiverId : row.senderId;
-            const info = userMap.get(oppositeId);
-            return {
-                oppositeId,
-                friendCode: info?.friendCode ?? '',
-                status: 'blocked' as const,
-                direction: row.senderId === userId ? ('outgoing' as const) : ('incoming' as const),
-                username: info?.username ?? 'Pengguna',
-                avatarUrl: info?.avatarUrl ?? null,
-                createdAt: row.createdAt,
-            };
-        });
+        return rows
+            .map((row) => {
+                const oppositeId = row.senderId === userId ? row.receiverId : row.senderId;
+                const info = userMap.get(oppositeId);
+                if (!info) return null;
+                return {
+                    oppositeId,
+                    friendCode: info.friendCode,
+                    status: 'blocked' as const,
+                    direction:
+                        row.senderId === userId ? ('outgoing' as const) : ('incoming' as const),
+                    username: info.username,
+                    displayName: info.displayName ?? null,
+                    avatarUrl: info.avatarUrl ?? null,
+                    customStatus: info.customStatus ?? null,
+                    createdAt: row.createdAt,
+                };
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null);
     }
 
     async getFriendship(userId: string): Promise<RequestFriendship[]> {
@@ -379,26 +400,34 @@ export class ContactService {
                 id: usersTable.id,
                 friendCode: usersTable.friendCode,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
                 avatarUrl: usersTable.avatarUrl,
+                customStatus: usersTable.customStatus,
             })
             .from(usersTable)
-            .where(inArray(usersTable.id, oppositeIds));
+            .where(and(inArray(usersTable.id, oppositeIds), isNull(usersTable.deletedAt)));
 
         const userMap = new Map(users.map((u) => [u.id, u]));
 
-        return rows.map((row) => {
-            const oppositeId = row.senderId === userId ? row.receiverId : row.senderId;
-            const info = userMap.get(oppositeId);
-            return {
-                oppositeId,
-                friendCode: info?.friendCode ?? '',
-                status: row.status,
-                direction: row.receiverId === userId ? 'incoming' : 'outgoing',
-                username: info?.username ?? 'Pengguna',
-                avatarUrl: info?.avatarUrl ?? null,
-                createdAt: row.createdAt,
-            };
-        });
+        return rows
+            .map((row) => {
+                const oppositeId = row.senderId === userId ? row.receiverId : row.senderId;
+                const info = userMap.get(oppositeId);
+                if (!info) return null;
+                return {
+                    oppositeId,
+                    friendCode: info.friendCode,
+                    status: row.status,
+                    direction:
+                        row.receiverId === userId ? ('incoming' as const) : ('outgoing' as const),
+                    username: info.username,
+                    displayName: info.displayName ?? null,
+                    avatarUrl: info.avatarUrl ?? null,
+                    customStatus: info.customStatus ?? null,
+                    createdAt: row.createdAt,
+                };
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null);
     }
 
     async updateStatusFriendship(
@@ -428,15 +457,24 @@ export class ContactService {
             .returning({ senderId: friendshipsTable.senderId });
 
         if (updated.length === 0) {
-            throw new ContactError('Permintaan pertemanan tidak ditemukan');
+            throw new ContactError('Permintaan pertemanan tidak ditemukan', 404);
         }
     }
 
-    async getContacts(userId: string): Promise<{ id: string; username: string }[]> {
+    async getContacts(
+        userId: string
+    ): Promise<
+        { id: string; username: string; displayName: string | null; avatarUrl: string | null }[]
+    > {
         const friendships = await this.getFriendship(userId);
         return friendships
             .filter((f) => f.status === 'accepted')
-            .map((f) => ({ id: f.oppositeId, username: f.username }));
+            .map((f) => ({
+                id: f.oppositeId,
+                username: f.username,
+                displayName: f.displayName ?? null,
+                avatarUrl: f.avatarUrl ?? null,
+            }));
     }
 
     async getAllOtherUsers(currentUserId: string): Promise<{ id: string; username: string }[]> {
@@ -446,7 +484,7 @@ export class ContactService {
                 username: usersTable.username,
             })
             .from(usersTable)
-            .where(ne(usersTable.id, currentUserId))
+            .where(and(ne(usersTable.id, currentUserId), isNull(usersTable.deletedAt)))
             .orderBy(usersTable.username);
     }
 }

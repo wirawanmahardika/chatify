@@ -1,0 +1,1 @@
+CREATE INDEX `messages_attachment_url_idx` ON `messages` (`attachment_url`);

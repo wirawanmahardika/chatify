@@ -1,26 +1,62 @@
 import { randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import { db, sessionsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
 import { generateFriendCode, generateUserId } from '../../shared/idGenerator';
 import type { LoginBody, RegisterBody, Session, User } from './model';
 
 export class AuthError extends Error {
-    constructor(message: string) {
+    readonly status: number;
+
+    constructor(message: string, status = 400) {
         super(message);
         this.name = 'AuthError';
+        this.status = status;
     }
 }
 
 export class AuthService {
-    async register(dto: RegisterBody): Promise<User> {
-        const existingUsers = await db
-            .select()
-            .from(usersTable)
-            .where(eq(usersTable.username, dto.username));
+    async createSession(
+        userId: string,
+        meta?: { userAgent?: string | null; ipAddress?: string | null }
+    ): Promise<Session> {
+        const now = new Date();
+        const sessionId = randomBytes(32).toString('hex');
+        const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
-        if (existingUsers.length > 0) {
-            throw new AuthError('Username sudah digunakan');
+        const session: Session = {
+            id: sessionId,
+            userId,
+            userAgent: meta?.userAgent?.slice(0, 255) || null,
+            ipAddress: meta?.ipAddress || null,
+            lastActiveAt: now,
+            createdAt: now,
+            expiresAt,
+        };
+
+        await db.insert(sessionsTable).values(session);
+        return session;
+    }
+
+    async register(dto: RegisterBody): Promise<User> {
+        const normalizedEmail = dto.email.toLowerCase();
+        const existingUsers = await db
+            .select({
+                username: usersTable.username,
+                email: usersTable.email,
+            })
+            .from(usersTable)
+            .where(
+                or(eq(usersTable.username, dto.username), eq(usersTable.email, normalizedEmail))
+            );
+
+        for (const existing of existingUsers) {
+            if (existing.email === normalizedEmail) {
+                throw new AuthError('Email sudah terdaftar', 409);
+            }
+            if (existing.username === dto.username) {
+                throw new AuthError('Username sudah digunakan', 409);
+            }
         }
 
         const passwordHash = await Bun.password.hash(dto.password);
@@ -35,7 +71,7 @@ export class AuthService {
                 username: dto.username,
                 displayName: dto.displayName?.trim() || null,
                 bio: null,
-                email: null,
+                email: normalizedEmail,
                 emailVerifiedAt: null,
                 passwordHash,
                 passwordChangedAt: null,
@@ -59,53 +95,45 @@ export class AuthService {
                 if (message.includes('users.friend_code') && attempt < MAX_CODE_ATTEMPTS - 1) {
                     continue;
                 }
+                if (message.includes('users.email')) {
+                    throw new AuthError('Email sudah terdaftar', 409);
+                }
                 if (message.includes('users.username')) {
-                    throw new AuthError('Username sudah digunakan');
+                    throw new AuthError('Username sudah digunakan', 409);
                 }
                 throw error;
             }
         }
 
-        throw new AuthError('Gagal membuat kode pertemanan unik, silakan coba lagi');
+        throw new AuthError('Gagal membuat kode pertemanan unik, silakan coba lagi', 500);
     }
 
     async login(
         dto: LoginBody,
         meta?: { userAgent?: string | null; ipAddress?: string | null }
-    ): Promise<Session> {
-        const foundUsers = await db
-            .select()
-            .from(usersTable)
-            .where(eq(usersTable.username, dto.username));
+    ): Promise<{ session: Session; user: User }> {
+        const identifier = dto.identifier.trim();
+        const isEmail = identifier.includes('@');
+        const lookupCondition = isEmail
+            ? eq(usersTable.email, identifier.toLowerCase())
+            : eq(usersTable.username, identifier);
+
+        const foundUsers = await db.select().from(usersTable).where(lookupCondition).limit(1);
         const user = foundUsers[0];
 
         if (!user || user.deletedAt) {
-            throw new AuthError('Username atau kata sandi salah');
+            throw new AuthError('Email, username, atau kata sandi salah', 401);
         }
 
         const isValid = await Bun.password.verify(dto.password, user.passwordHash);
         if (!isValid) {
             logger.warn('Percobaan login gagal', { module: 'auth', userId: user.id });
-            throw new AuthError('Username atau kata sandi salah');
+            throw new AuthError('Email, username, atau kata sandi salah', 401);
         }
 
-        const now = new Date();
-        const sessionId = randomBytes(32).toString('hex');
-        const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-
-        const session: Session = {
-            id: sessionId,
-            userId: user.id,
-            userAgent: meta?.userAgent?.slice(0, 255) || null,
-            ipAddress: meta?.ipAddress || null,
-            lastActiveAt: now,
-            createdAt: now,
-            expiresAt,
-        };
-
-        await db.insert(sessionsTable).values(session);
+        const session = await this.createSession(user.id, meta);
         logger.info('Pengguna berhasil masuk', { module: 'auth', userId: user.id });
-        return session;
+        return { session, user };
     }
 
     async validateSession(sessionId: string): Promise<User | null> {

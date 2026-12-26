@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import {
     db,
@@ -17,7 +17,6 @@ import {
     MESSAGE_EDIT_WINDOW_MS,
     type Message,
     type MessageType,
-    type MessageWithUser,
     type ReactionEmoji,
     type ReactionSummary,
 } from '../model';
@@ -25,17 +24,6 @@ import { roomService } from './room.service';
 
 const replyMessages = alias(messagesTable, 'reply_messages');
 const replyUsers = alias(usersTable, 'reply_users');
-
-export interface MessageSearchResult {
-    id: number;
-    username: string;
-    content: string;
-    createdAt: Date;
-}
-
-function escapeLikePattern(value: string): string {
-    return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
 
 export class MessageService {
     async canSendMessageInRoom(userId: string, roomId: string): Promise<boolean> {
@@ -74,45 +62,15 @@ export class MessageService {
         return roomService.isUserInRoom(userId, msg.roomId);
     }
 
-    async getRoomHistory(
-        roomId: string,
-        limit: number = 50,
-        cursorId?: number
-    ): Promise<MessageWithUser[]> {
-        const condition =
-            cursorId !== undefined
-                ? and(eq(messagesTable.roomId, roomId), lt(messagesTable.id, cursorId))
-                : eq(messagesTable.roomId, roomId);
-
-        return db
-            .select({
-                id: messagesTable.id,
-                roomId: messagesTable.roomId,
-                userId: messagesTable.userId,
-                type: messagesTable.type,
-                content: messagesTable.content,
-                isEncrypted: messagesTable.isEncrypted,
-                attachmentUrl: messagesTable.attachmentUrl,
-                attachmentName: messagesTable.attachmentName,
-                createdAt: messagesTable.createdAt,
-                username: usersTable.username,
-            })
-            .from(messagesTable)
-            .innerJoin(usersTable, eq(messagesTable.userId, usersTable.id))
-            .where(condition)
-            .orderBy(desc(messagesTable.id))
-            .limit(limit);
-    }
-
     /**
-     * Mengambil pesan lengkap (balasan + reaksi) secara kronologis (lama → baru).
-     * `beforeId` dipakai sebagai cursor pagination berbasis ID (monoton & presisi).
+     * Mengambil pesan lengkap (balasan + reaksi) secara kronologis (lama → baru)
+     * beserta indikator `hasMore` dan `nextCursor` berbasis cursor ID.
      */
-    async getChatMessages(
+    async getChatMessagesPage(
         roomId: string,
         options: { limit?: number; beforeId?: number } = {}
-    ): Promise<ChatMessage[]> {
-        const limit = options.limit ?? 20;
+    ): Promise<{ messages: ChatMessage[]; hasMore: boolean; nextCursor: number | null }> {
+        const limit = options.limit ?? 30;
         const condition =
             options.beforeId !== undefined
                 ? and(eq(messagesTable.roomId, roomId), lt(messagesTable.id, options.beforeId))
@@ -121,9 +79,22 @@ export class MessageService {
         const rows = await this.selectChatMessages()
             .where(condition)
             .orderBy(desc(messagesTable.id))
-            .limit(limit);
+            .limit(limit + 1);
 
-        return (await this.hydrate(rows)).reverse();
+        const hasMore = rows.length > limit;
+        const pageRows = hasMore ? rows.slice(0, limit) : rows;
+        const messages = (await this.hydrate(pageRows)).reverse();
+        const nextCursor = hasMore && messages.length > 0 ? messages[0].id : null;
+
+        return { messages, hasMore, nextCursor };
+    }
+
+    async getChatMessages(
+        roomId: string,
+        options: { limit?: number; beforeId?: number } = {}
+    ): Promise<ChatMessage[]> {
+        const { messages } = await this.getChatMessagesPage(roomId, options);
+        return messages;
     }
 
     async getChatMessageById(messageId: number): Promise<ChatMessage | null> {
@@ -189,19 +160,19 @@ export class MessageService {
         const message = await this.requireMessage(messageId);
 
         if (message.userId !== actorId) {
-            throw new ChatServiceError('Anda hanya dapat mengedit pesan milik sendiri');
+            throw new ChatServiceError('Anda hanya dapat mengedit pesan milik sendiri', 403);
         }
         if (message.deletedAt) {
-            throw new ChatServiceError('Pesan yang sudah dihapus tidak dapat diedit');
+            throw new ChatServiceError('Pesan yang sudah dihapus tidak dapat diedit', 400);
         }
         if (message.type !== 'text') {
-            throw new ChatServiceError('Hanya pesan teks yang dapat diedit');
+            throw new ChatServiceError('Hanya pesan teks yang dapat diedit', 400);
         }
         if (Date.now() - message.createdAt.getTime() > MESSAGE_EDIT_WINDOW_MS) {
-            throw new ChatServiceError('Batas waktu mengedit pesan (15 menit) sudah lewat');
+            throw new ChatServiceError('Batas waktu mengedit pesan (15 menit) sudah lewat', 400);
         }
         if (!(await this.canSendMessageInRoom(actorId, message.roomId))) {
-            throw new ChatServiceError('Anda tidak memiliki izin di ruang obrolan ini');
+            throw new ChatServiceError('Anda tidak memiliki izin di ruang obrolan ini', 403);
         }
 
         if (content !== message.content) {
@@ -220,14 +191,13 @@ export class MessageService {
 
     /**
      * "Hapus untuk semua orang": pengirim, atau owner/admin grup (moderasi).
-     * Isi & lampiran dibersihkan, baris pesan tetap ada agar urutan/balasan konsisten.
      */
     async deleteMessage(messageId: number, actorId: string): Promise<ChatMessage> {
         const message = await this.requireMessage(messageId);
 
         const role = await roomService.getMemberRole(message.roomId, actorId);
         if (!role) {
-            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini');
+            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini', 403);
         }
 
         const isOwnMessage = message.userId === actorId;
@@ -235,7 +205,7 @@ export class MessageService {
             const roomType = await roomService.getRoomType(message.roomId);
             const isModerator = roomType === 'group' && (role === 'owner' || role === 'admin');
             if (!isModerator) {
-                throw new ChatServiceError('Anda tidak memiliki izin menghapus pesan ini');
+                throw new ChatServiceError('Anda tidak memiliki izin menghapus pesan ini', 403);
             }
         }
 
@@ -244,6 +214,7 @@ export class MessageService {
                 tx.update(messagesTable)
                     .set({
                         content: '',
+                        isEncrypted: false,
                         attachmentUrl: null,
                         attachmentName: null,
                         deletedAt: new Date(),
@@ -264,9 +235,6 @@ export class MessageService {
         return (await this.getChatMessageById(messageId))!;
     }
 
-    /**
-     * Satu reaksi per pengguna per pesan: emoji sama → dibatalkan, emoji berbeda → diganti.
-     */
     async toggleReaction(
         messageId: number,
         actorId: string,
@@ -274,10 +242,10 @@ export class MessageService {
     ): Promise<ChatMessage> {
         const message = await this.requireMessage(messageId);
         if (message.deletedAt) {
-            throw new ChatServiceError('Tidak dapat memberi reaksi pada pesan yang dihapus');
+            throw new ChatServiceError('Tidak dapat memberi reaksi pada pesan yang dihapus', 400);
         }
         if (!(await this.canSendMessageInRoom(actorId, message.roomId))) {
-            throw new ChatServiceError('Anda tidak memiliki izin di ruang obrolan ini');
+            throw new ChatServiceError('Anda tidak memiliki izin di ruang obrolan ini', 403);
         }
 
         const [existing] = await db
@@ -313,47 +281,15 @@ export class MessageService {
         return (await this.getChatMessageById(messageId))!;
     }
 
-    /** Mengambil pesan + memastikan aktor adalah anggota room (anti-IDOR). */
     async getMessageForMember(messageId: number, userId: string): Promise<ChatMessage> {
         const message = await this.getChatMessageById(messageId);
         if (!message) {
             throw new ChatServiceError('Pesan tidak ditemukan', 404);
         }
         if (!(await roomService.isUserInRoom(userId, message.roomId))) {
-            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini');
+            throw new ChatServiceError('Anda bukan anggota ruang obrolan ini', 403);
         }
         return message;
-    }
-
-    async searchMessages(
-        roomId: string,
-        rawQuery: string,
-        limit: number = 20
-    ): Promise<MessageSearchResult[]> {
-        const query = rawQuery.trim();
-        if (query.length < 2) return [];
-
-        const pattern = `%${escapeLikePattern(query)}%`;
-        return db
-            .select({
-                id: messagesTable.id,
-                username: usersTable.username,
-                content: messagesTable.content,
-                createdAt: messagesTable.createdAt,
-            })
-            .from(messagesTable)
-            .innerJoin(usersTable, eq(messagesTable.userId, usersTable.id))
-            .where(
-                and(
-                    eq(messagesTable.roomId, roomId),
-                    eq(messagesTable.type, 'text'),
-                    eq(messagesTable.isEncrypted, false),
-                    isNull(messagesTable.deletedAt),
-                    sql`${messagesTable.content} LIKE ${pattern} ESCAPE '\\'`
-                )
-            )
-            .orderBy(desc(messagesTable.id))
-            .limit(limit);
     }
 
     /** ID pesan milik `senderId` yang berubah status menjadi "dibaca" pada rentang (from, to]. */
@@ -381,6 +317,63 @@ export class MessageService {
         return rows.map((r) => r.id);
     }
 
+    /**
+     * Ambil seluruh pesan yang berubah status menjadi "dibaca" untuk semua pengirim sekaligus
+     * (menggantikan pola N+1 query per viewer).
+     */
+    async getReadMessageIdsBySenders(
+        roomId: string,
+        senderRanges: Array<{ senderId: string; from: Date; to: Date }>
+    ): Promise<Map<string, number[]>> {
+        const result = new Map<string, number[]>();
+        if (senderRanges.length === 0) return result;
+
+        let minFrom = senderRanges[0].from;
+        let maxTo = senderRanges[0].to;
+        const senderIds: string[] = [];
+        const rangeMap = new Map<string, { from: number; to: number }>();
+
+        for (const r of senderRanges) {
+            senderIds.push(r.senderId);
+            rangeMap.set(r.senderId, { from: r.from.getTime(), to: r.to.getTime() });
+            if (r.from.getTime() < minFrom.getTime()) minFrom = r.from;
+            if (r.to.getTime() > maxTo.getTime()) maxTo = r.to;
+        }
+
+        const rows = await db
+            .select({
+                id: messagesTable.id,
+                userId: messagesTable.userId,
+                createdAt: messagesTable.createdAt,
+            })
+            .from(messagesTable)
+            .where(
+                and(
+                    eq(messagesTable.roomId, roomId),
+                    inArray(messagesTable.userId, senderIds),
+                    gt(messagesTable.createdAt, minFrom),
+                    lte(messagesTable.createdAt, maxTo),
+                    isNull(messagesTable.deletedAt)
+                )
+            )
+            .orderBy(desc(messagesTable.id))
+            .limit(500);
+
+        for (const row of rows) {
+            const range = rangeMap.get(row.userId);
+            if (!range) continue;
+            const ts = row.createdAt.getTime();
+            if (ts > range.from && ts <= range.to) {
+                const list = result.get(row.userId) ?? [];
+                if (list.length < 100) {
+                    list.push(row.id);
+                    result.set(row.userId, list);
+                }
+            }
+        }
+        return result;
+    }
+
     private async requireMessage(messageId: number) {
         const [message] = await db
             .select()
@@ -400,6 +393,7 @@ export class MessageService {
                 roomId: messagesTable.roomId,
                 userId: messagesTable.userId,
                 username: usersTable.username,
+                displayName: usersTable.displayName,
                 type: messagesTable.type,
                 content: messagesTable.content,
                 isEncrypted: messagesTable.isEncrypted,
@@ -411,8 +405,10 @@ export class MessageService {
                 replyId: replyMessages.id,
                 replyType: replyMessages.type,
                 replyContent: replyMessages.content,
+                replyIsEncrypted: replyMessages.isEncrypted,
                 replyDeletedAt: replyMessages.deletedAt,
                 replyUsername: replyUsers.username,
+                replyDisplayName: replyUsers.displayName,
             })
             .from(messagesTable)
             .innerJoin(usersTable, eq(messagesTable.userId, usersTable.id))
@@ -458,6 +454,7 @@ export class MessageService {
             roomId: row.roomId,
             userId: row.userId,
             username: row.username,
+            displayName: row.displayName ?? null,
             type: row.type,
             content: row.content,
             isEncrypted: row.isEncrypted,
@@ -471,8 +468,10 @@ export class MessageService {
                     ? {
                           id: row.replyId,
                           username: row.replyUsername ?? 'Pengguna',
+                          displayName: row.replyDisplayName ?? null,
                           type: row.replyType,
                           content: row.replyContent ?? '',
+                          isEncrypted: row.replyIsEncrypted ?? false,
                           isDeleted: row.replyDeletedAt !== null,
                       }
                     : null,

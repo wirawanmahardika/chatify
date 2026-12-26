@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia';
 import { logger } from '../../infra/logger';
-import { ModalAlert } from '../../shared/components/modal-alert';
+import { formatValidationError } from '../../shared/http';
 import { normalizeFriendCode } from '../../shared/idGenerator';
 import { sessionPlugin } from '../auth/session';
 import {
@@ -8,24 +8,25 @@ import {
     blockUserBodySchema,
     inviteCodeParamsSchema,
     searchUserQuerySchema,
-    updateStatusFriendshipSchema,
+    updateRequestStatusBodySchema,
     userIdParamsSchema,
 } from './model';
 import { ContactError, contactService } from './service';
-import { ContactList, ContactsPage, InvitePage, SearchUserResults } from './views';
 
-export const contactsModule = new Elysia()
+export const contactsModule = new Elysia({ prefix: '/api/contacts' })
     .use(sessionPlugin)
-    .get('/contact', async ({ user, redirect }) => {
+    .get('/', async ({ user, set }) => {
+        if (!user) {
+            set.status = 401;
+            return { error: 'Silakan masuk terlebih dahulu' };
+        }
         try {
-            if (!user) return redirect('/auth/login');
             const [friendships, blockedUsers] = await Promise.all([
                 contactService.getFriendship(user.id),
                 contactService.getBlockedUsers(user.id),
             ]);
 
-            return ContactsPage({
-                user,
+            return {
                 contacts: friendships.filter((f) => f.status === 'accepted'),
                 incomingRequests: friendships.filter(
                     (f) => f.status === 'pending' && f.direction === 'incoming'
@@ -34,82 +35,86 @@ export const contactsModule = new Elysia()
                     (f) => f.status === 'pending' && f.direction === 'outgoing'
                 ),
                 blockedUsers,
-            });
+            };
         } catch (error) {
-            logger.error('Gagal memuat halaman kontak', { module: 'contacts', error });
-            return new Response('Terjadi kesalahan pada server', { status: 500 });
+            logger.error('Gagal memuat daftar kontak', { module: 'contacts', error });
+            set.status = 500;
+            return { error: 'Terjadi kesalahan pada server' };
         }
     })
     .get(
-        '/contact/search',
+        '/search',
         async ({ query: { q }, user, set }) => {
             if (!user) {
                 set.status = 401;
-                return '';
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
             if (!q) {
-                return SearchUserResults({
+                return {
                     results: [],
-                    hint: 'Ketik minimal 3 karakter username atau Kode Pertemanan (contoh: K7M9-P4X2).',
-                });
+                    hint: 'Ketik minimal 3 karakter username, alamat email, atau Kode Pertemanan (contoh: K7M9-P4X2).',
+                };
             }
 
             try {
                 const results = await contactService.searchUsers(user.id, q);
-                return SearchUserResults({ results });
+                return { results };
             } catch (error) {
                 if (error instanceof ContactError) {
-                    return SearchUserResults({ results: [], hint: error.message });
+                    return { results: [], hint: error.message };
                 }
                 logger.error('Gagal mencari pengguna', {
                     module: 'contacts',
                     userId: user.id,
                     error,
                 });
-                return SearchUserResults({
-                    results: [],
-                    hint: 'Terjadi kesalahan saat mencari pengguna',
-                });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan saat mencari pengguna' };
             }
         },
         { query: searchUserQuerySchema }
     )
     .get(
-        '/contact/invite/:code',
-        async ({ params: { code }, user, redirect }) => {
-            if (!user) return redirect('/auth/login');
+        '/invite/:code',
+        async ({ params: { code }, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
             const normalized = normalizeFriendCode(code);
             const isSelf = normalized !== null && normalized === user.friendCode;
-            const preview = isSelf ? null : await contactService.getInvitePreview(user.id, code);
-            return InvitePage({ user, target: preview, isSelf });
+            const target = isSelf ? null : await contactService.getInvitePreview(user.id, code);
+            return { target, isSelf };
         },
         { params: inviteCodeParamsSchema }
     )
-    .get('/contacts', async ({ user }) => {
-        if (!user) return new Response('Tidak memiliki akses', { status: 403 });
-        const friendships = await contactService.getFriendship(user.id);
-        return ContactList({ contacts: friendships.filter((c) => c.status === 'accepted') });
-    })
     .post(
-        '/contact',
-        async ({ body, user, redirect }) => {
+        '/requests',
+        async ({ body, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
             try {
-                if (!user) return redirect('/auth/login');
                 await contactService.addFriendship(user.id, body.id);
-                return ModalAlert({
-                    status: 'success',
-                    msg: 'Berhasil mengirim permintaan pertemanan, mohon tunggu konfirmasi penerima',
-                });
+                set.status = 201;
+                return {
+                    ok: true,
+                    message:
+                        'Berhasil mengirim permintaan pertemanan, mohon tunggu konfirmasi penerima',
+                };
             } catch (error) {
                 if (error instanceof ContactError) {
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    set.status = error.status;
+                    return { error: error.message };
                 }
                 logger.error('Gagal mengirim permintaan pertemanan', {
                     module: 'contacts',
-                    userId: user?.id,
+                    userId: user.id,
                     error,
                 });
-                return ModalAlert({ status: 'error', msg: 'Terjadi kesalahan pada server' });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server' };
             }
         },
         {
@@ -117,102 +122,128 @@ export const contactsModule = new Elysia()
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return ModalAlert({
-                        status: 'error',
-                        msg: error.message || 'ID pengguna tidak valid',
-                    });
+                    return formatValidationError(error, 'ID pengguna tidak valid');
                 }
             },
         }
     )
     .patch(
-        '/contact',
-        async ({ body, user, set, redirect }) => {
+        '/requests/:id',
+        async ({ params: { id }, body, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
             try {
-                if (!user) return redirect('/auth/login');
-                await contactService.updateStatusFriendship(user.id, body.id, body.status);
-                set.headers['HX-Refresh'] = 'true';
-                return new Response(null, { status: 200 });
+                await contactService.updateStatusFriendship(user.id, id, body.status);
+                return { ok: true };
             } catch (error) {
                 if (error instanceof ContactError) {
-                    set.status = 404;
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    set.status = error.status;
+                    return { error: error.message };
                 }
                 logger.error('Gagal memperbarui status pertemanan', {
                     module: 'contacts',
-                    userId: user?.id,
+                    userId: user.id,
                     error,
                 });
-                return new Response('Terjadi kesalahan pada server', { status: 500 });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server' };
             }
         },
-        { body: updateStatusFriendshipSchema }
+        {
+            params: userIdParamsSchema,
+            body: updateRequestStatusBodySchema,
+            error({ code, error, set }) {
+                if (code === 'VALIDATION') {
+                    set.status = 422;
+                    return formatValidationError(error, 'Status pertemanan tidak valid');
+                }
+            },
+        }
     )
     .delete(
-        '/contact/:id',
-        async ({ params: { id }, user, set, redirect }) => {
+        '/requests/:id',
+        async ({ params: { id }, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
             try {
-                if (!user) return redirect('/auth/login');
                 await contactService.cancelFriendRequest(user.id, id);
-                set.headers['HX-Refresh'] = 'true';
-                return new Response(null, { status: 200 });
+                return { ok: true };
             } catch (error) {
                 if (error instanceof ContactError) {
-                    set.status = 404;
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    set.status = error.status;
+                    return { error: error.message };
                 }
                 logger.error('Gagal membatalkan permintaan pertemanan', {
                     module: 'contacts',
-                    userId: user?.id,
+                    userId: user.id,
                     error,
                 });
-                return new Response('Terjadi kesalahan pada server', { status: 500 });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server' };
             }
         },
         { params: userIdParamsSchema }
     )
     .post(
-        '/contact/block',
-        async ({ body, user, set, redirect }) => {
+        '/block',
+        async ({ body, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
             try {
-                if (!user) return redirect('/auth/login');
                 await contactService.blockUser(user.id, body.id);
-                set.headers['HX-Refresh'] = 'true';
-                return new Response(null, { status: 200 });
+                return { ok: true };
             } catch (error) {
                 if (error instanceof ContactError) {
-                    set.status = 400;
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    set.status = error.status;
+                    return { error: error.message };
                 }
                 logger.error('Gagal memblokir pengguna', {
                     module: 'contacts',
-                    userId: user?.id,
+                    userId: user.id,
                     error,
                 });
-                return new Response('Terjadi kesalahan pada server', { status: 500 });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server' };
             }
         },
-        { body: blockUserBodySchema }
+        {
+            body: blockUserBodySchema,
+            error({ code, error, set }) {
+                if (code === 'VALIDATION') {
+                    set.status = 422;
+                    return formatValidationError(error, 'ID pengguna tidak valid');
+                }
+            },
+        }
     )
     .delete(
-        '/contact/block/:id',
-        async ({ params: { id }, user, set, redirect }) => {
+        '/block/:id',
+        async ({ params: { id }, user, set }) => {
+            if (!user) {
+                set.status = 401;
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
             try {
-                if (!user) return redirect('/auth/login');
                 await contactService.unblockUser(user.id, id);
-                set.headers['HX-Refresh'] = 'true';
-                return new Response(null, { status: 200 });
+                return { ok: true };
             } catch (error) {
                 if (error instanceof ContactError) {
-                    set.status = 403;
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    set.status = error.status;
+                    return { error: error.message };
                 }
                 logger.error('Gagal membuka blokir pengguna', {
                     module: 'contacts',
-                    userId: user?.id,
+                    userId: user.id,
                     error,
                 });
-                return new Response('Terjadi kesalahan pada server', { status: 500 });
+                set.status = 500;
+                return { error: 'Terjadi kesalahan pada server' };
             }
         },
         { params: userIdParamsSchema }

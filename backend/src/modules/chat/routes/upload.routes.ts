@@ -3,7 +3,7 @@ import { Elysia } from 'elysia';
 import { logger } from '../../../infra/logger';
 import { uploadRateLimiter } from '../../../infra/rateLimit';
 import { storage } from '../../../infra/storage';
-import { ModalAlert } from '../../../shared/components/modal-alert';
+import { matchesFileMagicBytes } from '../../../shared/http';
 import { sessionPlugin } from '../../auth/session';
 import {
     e2eeUploadMetaSchema,
@@ -33,30 +33,26 @@ const ALLOWED_UPLOAD_MIME: Record<string, { ext: string; type: MessageType }> = 
 export const uploadRoutes = new Elysia()
     .use(sessionPlugin)
     .post(
-        '/room/:roomId/upload',
+        '/api/rooms/:roomId/upload',
         async ({ params: { roomId }, request, user, set }) => {
             if (!user) {
                 set.status = 401;
-                return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
 
             const limit = uploadRateLimiter.check(user.id);
             if (!limit.allowed) {
                 set.status = 429;
                 set.headers['Retry-After'] = String(limit.retryAfterSeconds);
-                return ModalAlert({
-                    status: 'error',
-                    msg: `Terlalu banyak unggahan. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
-                });
+                return {
+                    error: `Terlalu banyak unggahan. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
 
             const canSend = await messageService.canSendMessageInRoom(user.id, roomId);
             if (!canSend) {
                 set.status = 403;
-                return ModalAlert({
-                    status: 'error',
-                    msg: 'Anda tidak memiliki izin mengirim lampiran di ruang ini',
-                });
+                return { error: 'Anda tidak memiliki izin mengirim lampiran di ruang ini' };
             }
 
             try {
@@ -64,7 +60,7 @@ export const uploadRoutes = new Elysia()
                 const file = formData.get('file');
                 if (!(file instanceof File)) {
                     set.status = 400;
-                    return ModalAlert({ status: 'error', msg: 'File wajib dipilih' });
+                    return { error: 'File wajib dipilih' };
                 }
 
                 const isE2eeUpload = formData.get('e2ee') === '1';
@@ -80,10 +76,7 @@ export const uploadRoutes = new Elysia()
                         file.size > MAX_UPLOAD_BYTES + MAX_E2EE_UPLOAD_OVERHEAD
                     ) {
                         set.status = 400;
-                        return ModalAlert({
-                            status: 'error',
-                            msg: 'Ukuran file maksimal 5 MB',
-                        });
+                        return { error: 'Ukuran file maksimal 5 MB' };
                     }
 
                     const parsedMeta = e2eeUploadMetaSchema.safeParse({
@@ -92,12 +85,11 @@ export const uploadRoutes = new Elysia()
                     });
                     if (!parsedMeta.success) {
                         set.status = 400;
-                        return ModalAlert({
-                            status: 'error',
-                            msg:
+                        return {
+                            error:
                                 parsedMeta.error.issues[0]?.message ||
                                 'Metadata lampiran terenkripsi tidak valid',
-                        });
+                        };
                     }
 
                     const headerBytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
@@ -106,10 +98,7 @@ export const uploadRoutes = new Elysia()
                     );
                     if (!hasValidMagic) {
                         set.status = 400;
-                        return ModalAlert({
-                            status: 'error',
-                            msg: 'Format berkas terenkripsi tidak valid',
-                        });
+                        return { error: 'Format berkas terenkripsi tidak valid' };
                     }
 
                     storedFilename = `${crypto.randomUUID()}.enc`;
@@ -120,20 +109,22 @@ export const uploadRoutes = new Elysia()
                 } else {
                     if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
                         set.status = 400;
-                        return ModalAlert({
-                            status: 'error',
-                            msg: 'Ukuran file maksimal 5 MB',
-                        });
+                        return { error: 'Ukuran file maksimal 5 MB' };
                     }
 
                     const normalizedMime = file.type.split(';')[0]?.trim().toLowerCase() || '';
                     const mimeRule = ALLOWED_UPLOAD_MIME[normalizedMime];
                     if (!mimeRule) {
                         set.status = 400;
-                        return ModalAlert({
-                            status: 'error',
-                            msg: 'Format file tidak didukung (gunakan JPG, PNG, GIF, WEBP, PDF, TXT, atau ZIP)',
-                        });
+                        return {
+                            error: 'Format file tidak didukung (gunakan JPG, PNG, GIF, WEBP, PDF, TXT, atau ZIP)',
+                        };
+                    }
+
+                    const validMagic = await matchesFileMagicBytes(file, normalizedMime);
+                    if (!validMagic) {
+                        set.status = 400;
+                        return { error: 'Isi berkas tidak sesuai dengan format yang dipilih' };
                     }
 
                     storedFilename = `${crypto.randomUUID()}.${mimeRule.ext}`;
@@ -159,14 +150,15 @@ export const uploadRoutes = new Elysia()
 
                 const hydrated = await messageService.getChatMessageById(created.id);
                 if (hydrated) {
-                    await broadcastNewMessage(hydrated);
+                    broadcastNewMessage(hydrated);
                 }
 
-                return new Response(null, { status: 204 });
+                set.status = 201;
+                return { message: hydrated };
             } catch (error) {
                 logger.error('Gagal mengunggah file', { module: 'chat', roomId, error });
                 set.status = 500;
-                return ModalAlert({ status: 'error', msg: 'Gagal mengunggah file' });
+                return { error: 'Gagal mengunggah file' };
             }
         },
         { params: roomParamsSchema }
@@ -176,21 +168,23 @@ export const uploadRoutes = new Elysia()
         async ({ params: { filename }, user, set }) => {
             if (!user) {
                 set.status = 401;
-                return 'Silakan masuk terlebih dahulu';
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
 
             const attachmentUrl = `/uploads/${filename}`;
             const allowed = await messageService.canAccessUpload(user.id, attachmentUrl);
             if (!allowed) {
                 set.status = 403;
-                return 'Akses ditolak';
+                return { error: 'Akses ditolak' };
             }
 
             const safeName = basename(filename);
-            const response = await storage.getResponse(`uploads/${safeName}`);
+            const response = await storage.getResponse(`uploads/${safeName}`, {
+                cacheControl: 'private, max-age=86400',
+            });
             if (!response) {
                 set.status = 404;
-                return 'File tidak ditemukan';
+                return { error: 'File tidak ditemukan' };
             }
 
             const headers = new Headers(response.headers);

@@ -1,8 +1,11 @@
 import { basename } from 'node:path';
 import { Elysia } from 'elysia';
 import { logger } from '../../infra/logger';
+import { profileSensitiveRateLimiter } from '../../infra/rateLimit';
+import { socketBus } from '../../infra/socketBus';
 import { storage } from '../../infra/storage';
-import { ModalAlert } from '../../shared/components/modal-alert';
+import { formatValidationError, matchesFileMagicBytes } from '../../shared/http';
+import { toAuthUser } from '../auth/model';
 import { sessionPlugin } from '../auth/session';
 import {
     avatarFilenameParamsSchema,
@@ -12,7 +15,6 @@ import {
     updateProfileBodySchema,
 } from './model';
 import { ProfileError, profileService } from './service';
-import { ActiveSessionsList, ProfilePage } from './views';
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const ALLOWED_AVATAR_MIME: Record<string, string> = {
@@ -29,29 +31,61 @@ async function removeOldAvatarFile(avatarUrl?: string | null) {
     await storage.remove(`avatars/${oldFilename}`);
 }
 
-export const profileModule = new Elysia()
+const publicAvatarRoutes = new Elysia().get(
+    '/avatars/:filename',
+    async ({ params: { filename }, set }) => {
+        const safeName = basename(filename);
+        const response = await storage.getResponse(`avatars/${safeName}`, {
+            cacheControl: 'public, max-age=86400',
+        });
+        if (!response) {
+            set.status = 404;
+            return { error: 'Avatar tidak ditemukan' };
+        }
+        return response;
+    },
+    { params: avatarFilenameParamsSchema }
+);
+
+const protectedProfileRoutes = new Elysia({ prefix: '/api/profile' })
     .use(sessionPlugin)
-    .get('/profile', async ({ redirect, user, sessionId }) => {
-        if (!user) return redirect('/auth/login');
+    .get('/sessions', async ({ set, user, sessionId }) => {
+        if (!user || !sessionId) {
+            set.status = 401;
+            return { error: 'Silakan masuk terlebih dahulu' };
+        }
         const sessions = await profileService.listSessions(user.id);
-        return ProfilePage({ user, sessions, currentSessionId: sessionId });
+        return {
+            sessions: sessions.map((s) => ({
+                id: s.id,
+                userAgent: s.userAgent ?? null,
+                ipAddress: s.ipAddress ?? null,
+                lastActiveAt: s.lastActiveAt,
+                createdAt: s.createdAt,
+                expiresAt: s.expiresAt,
+                isCurrent: s.id === sessionId,
+            })),
+            currentSessionId: sessionId,
+        };
     })
-    .post(
-        '/profile/info',
+    .patch(
+        '/',
         async ({ body, set, user }) => {
             if (!user) {
                 set.status = 401;
-                return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
 
             try {
-                await profileService.updateProfile(user.id, body);
-                set.headers['HX-Refresh'] = 'true';
-                return ModalAlert({ status: 'success', msg: 'Profil berhasil diperbarui' });
+                const updated = await profileService.updateProfile(user.id, body);
+                return {
+                    user: toAuthUser(updated),
+                    message: 'Profil berhasil diperbarui',
+                };
             } catch (error) {
                 if (error instanceof ProfileError) {
                     set.status = 400;
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    return { error: error.message };
                 }
                 logger.error('Gagal memperbarui profil', {
                     module: 'profile',
@@ -59,7 +93,7 @@ export const profileModule = new Elysia()
                     error,
                 });
                 set.status = 500;
-                return ModalAlert({ status: 'error', msg: 'Gagal memperbarui profil' });
+                return { error: 'Gagal memperbarui profil' };
             }
         },
         {
@@ -67,32 +101,42 @@ export const profileModule = new Elysia()
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return ModalAlert({
-                        status: 'error',
-                        msg: error.message || 'Data profil tidak valid',
-                    });
+                    return formatValidationError(error, 'Data profil tidak valid');
                 }
             },
         }
     )
-    .post(
-        '/profile/password',
+    .patch(
+        '/password',
         async ({ body, set, user, sessionId }) => {
             if (!user) {
                 set.status = 401;
-                return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
+
+            const limit = profileSensitiveRateLimiter.check(`password:${user.id}`);
+            if (!limit.allowed) {
+                set.status = 429;
+                set.headers['Retry-After'] = String(limit.retryAfterSeconds);
+                return {
+                    error: `Terlalu banyak percobaan ubah kata sandi. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
 
             try {
                 await profileService.changePassword(user.id, sessionId, body);
-                return ModalAlert({
-                    status: 'success',
-                    msg: 'Kata sandi berhasil diubah. Sesi perangkat lain telah dikeluarkan.',
+                socketBus.disconnectUser(user.id, {
+                    exceptSessionId: sessionId,
+                    reason: 'Kata sandi akun telah diubah dari perangkat lain',
                 });
+                return {
+                    ok: true,
+                    message: 'Kata sandi berhasil diubah. Sesi perangkat lain telah dikeluarkan.',
+                };
             } catch (error) {
                 if (error instanceof ProfileError) {
                     set.status = 400;
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    return { error: error.message };
                 }
                 logger.error('Gagal mengubah kata sandi', {
                     module: 'profile',
@@ -100,7 +144,7 @@ export const profileModule = new Elysia()
                     error,
                 });
                 set.status = 500;
-                return ModalAlert({ status: 'error', msg: 'Gagal mengubah kata sandi' });
+                return { error: 'Gagal mengubah kata sandi' };
             }
         },
         {
@@ -108,63 +152,96 @@ export const profileModule = new Elysia()
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return ModalAlert({
-                        status: 'error',
-                        msg: error.message || 'Data kata sandi tidak valid',
-                    });
+                    return formatValidationError(error, 'Data kata sandi tidak valid');
                 }
             },
         }
     )
     .delete(
-        '/profile/sessions/:sessionId',
+        '/sessions/:sessionId',
         async ({ params, set, user, sessionId: currentSessionId }) => {
-            if (!user) {
+            if (!user || !currentSessionId) {
                 set.status = 401;
-                return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+                return { error: 'Silakan masuk terlebih dahulu' };
             }
 
             if (params.sessionId === currentSessionId) {
                 set.status = 400;
-                return ModalAlert({
-                    status: 'error',
-                    msg: 'Gunakan tombol Keluar untuk mengakhiri sesi saat ini',
-                });
+                return { error: 'Gunakan tombol Keluar untuk mengakhiri sesi saat ini' };
             }
 
             await profileService.revokeSession(user.id, params.sessionId);
+            socketBus.disconnectSession(params.sessionId, 'Sesi ini dicabut oleh pemilik akun');
             const sessions = await profileService.listSessions(user.id);
-            return ActiveSessionsList({ sessions, currentSessionId });
+            return {
+                ok: true,
+                sessions: sessions.map((s) => ({
+                    id: s.id,
+                    userAgent: s.userAgent ?? null,
+                    ipAddress: s.ipAddress ?? null,
+                    lastActiveAt: s.lastActiveAt,
+                    createdAt: s.createdAt,
+                    expiresAt: s.expiresAt,
+                    isCurrent: s.id === currentSessionId,
+                })),
+            };
         },
         { params: sessionIdParamsSchema }
     )
-    .post('/profile/sessions/revoke-others', async ({ set, user, sessionId: currentSessionId }) => {
+    .post('/sessions/revoke-others', async ({ set, user, sessionId: currentSessionId }) => {
         if (!user || !currentSessionId) {
             set.status = 401;
-            return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+            return { error: 'Silakan masuk terlebih dahulu' };
         }
 
-        await profileService.revokeOtherSessions(user.id, currentSessionId);
+        const revokedCount = await profileService.revokeOtherSessions(user.id, currentSessionId);
+        socketBus.disconnectUser(user.id, {
+            exceptSessionId: currentSessionId,
+            reason: 'Semua sesi perangkat lain dicabut oleh pemilik akun',
+        });
         const sessions = await profileService.listSessions(user.id);
-        return ActiveSessionsList({ sessions, currentSessionId });
+        return {
+            ok: true,
+            revokedCount,
+            sessions: sessions.map((s) => ({
+                id: s.id,
+                userAgent: s.userAgent ?? null,
+                ipAddress: s.ipAddress ?? null,
+                lastActiveAt: s.lastActiveAt,
+                createdAt: s.createdAt,
+                expiresAt: s.expiresAt,
+                isCurrent: s.id === currentSessionId,
+            })),
+        };
     })
     .post(
-        '/profile/delete-account',
+        '/delete-account',
         async ({ body, cookie: { session }, set, user }) => {
             if (!user) {
                 set.status = 401;
-                return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+                return { error: 'Silakan masuk terlebih dahulu' };
+            }
+
+            const limit = profileSensitiveRateLimiter.check(`delete:${user.id}`);
+            if (!limit.allowed) {
+                set.status = 429;
+                set.headers['Retry-After'] = String(limit.retryAfterSeconds);
+                return {
+                    error: `Terlalu banyak percobaan. Coba lagi dalam ${limit.retryAfterSeconds} detik.`,
+                };
             }
 
             try {
                 await profileService.softDeleteAccount(user.id, body.password);
+                socketBus.disconnectUser(user.id, {
+                    reason: 'Akun telah dinonaktifkan',
+                });
                 session.remove();
-                set.headers['HX-Redirect'] = '/auth/login';
-                return '';
+                return { ok: true, message: 'Akun berhasil dinonaktifkan' };
             } catch (error) {
                 if (error instanceof ProfileError) {
                     set.status = 400;
-                    return ModalAlert({ status: 'error', msg: error.message });
+                    return { error: error.message };
                 }
                 logger.error('Gagal menghapus akun', {
                     module: 'profile',
@@ -172,7 +249,7 @@ export const profileModule = new Elysia()
                     error,
                 });
                 set.status = 500;
-                return ModalAlert({ status: 'error', msg: 'Gagal menonaktifkan akun' });
+                return { error: 'Gagal menonaktifkan akun' };
             }
         },
         {
@@ -180,18 +257,15 @@ export const profileModule = new Elysia()
             error({ code, error, set }) {
                 if (code === 'VALIDATION') {
                     set.status = 422;
-                    return ModalAlert({
-                        status: 'error',
-                        msg: error.message || 'Kata sandi wajib diisi',
-                    });
+                    return formatValidationError(error, 'Kata sandi wajib diisi');
                 }
             },
         }
     )
-    .post('/profile/avatar', async ({ request, set, user }) => {
+    .post('/avatar', async ({ request, set, user }) => {
         if (!user) {
             set.status = 401;
-            return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+            return { error: 'Silakan masuk terlebih dahulu' };
         }
 
         try {
@@ -199,25 +273,27 @@ export const profileModule = new Elysia()
             const file = formData.get('avatar');
             if (!(file instanceof File)) {
                 set.status = 400;
-                return ModalAlert({ status: 'error', msg: 'Pilih file foto terlebih dahulu' });
+                return { error: 'Pilih file foto terlebih dahulu' };
             }
 
             if (file.size <= 0 || file.size > MAX_AVATAR_BYTES) {
                 set.status = 400;
-                return ModalAlert({
-                    status: 'error',
-                    msg: 'Ukuran foto profil maksimal 2 MB',
-                });
+                return { error: 'Ukuran foto profil maksimal 2 MB' };
             }
 
             const normalizedMime = file.type.split(';')[0]?.trim().toLowerCase() || '';
             const ext = ALLOWED_AVATAR_MIME[normalizedMime];
             if (!ext) {
                 set.status = 400;
-                return ModalAlert({
-                    status: 'error',
-                    msg: 'Format foto tidak didukung (gunakan JPG, PNG, GIF, atau WEBP)',
-                });
+                return {
+                    error: 'Format foto tidak didukung (gunakan JPG, PNG, GIF, atau WEBP)',
+                };
+            }
+
+            const validMagic = await matchesFileMagicBytes(file, normalizedMime);
+            if (!validMagic) {
+                set.status = 400;
+                return { error: 'Isi file gambar tidak valid atau tidak sesuai format' };
             }
 
             const storedFilename = `${user.id}-${crypto.randomUUID()}.${ext}`;
@@ -225,11 +301,14 @@ export const profileModule = new Elysia()
 
             const previousAvatarUrl = user.avatarUrl;
             const avatarUrl = `/avatars/${storedFilename}`;
-            await profileService.updateAvatar(user.id, avatarUrl);
+            const updated = await profileService.updateAvatar(user.id, avatarUrl);
             await removeOldAvatarFile(previousAvatarUrl);
 
-            set.headers['HX-Refresh'] = 'true';
-            return ModalAlert({ status: 'success', msg: 'Foto profil berhasil diperbarui' });
+            return {
+                avatarUrl,
+                user: toAuthUser(updated),
+                message: 'Foto profil berhasil diperbarui',
+            };
         } catch (error) {
             logger.error('Gagal mengunggah foto profil', {
                 module: 'profile',
@@ -237,22 +316,25 @@ export const profileModule = new Elysia()
                 error,
             });
             set.status = 500;
-            return ModalAlert({ status: 'error', msg: 'Gagal mengunggah foto profil' });
+            return { error: 'Gagal mengunggah foto profil' };
         }
     })
-    .delete('/profile/avatar', async ({ set, user }) => {
+    .delete('/avatar', async ({ set, user }) => {
         if (!user) {
             set.status = 401;
-            return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+            return { error: 'Silakan masuk terlebih dahulu' };
         }
 
         try {
             const previousAvatarUrl = user.avatarUrl;
-            await profileService.updateAvatar(user.id, null);
+            const updated = await profileService.updateAvatar(user.id, null);
             await removeOldAvatarFile(previousAvatarUrl);
 
-            set.headers['HX-Refresh'] = 'true';
-            return ModalAlert({ status: 'success', msg: 'Foto profil dihapus' });
+            return {
+                avatarUrl: null,
+                user: toAuthUser(updated),
+                message: 'Foto profil dihapus',
+            };
         } catch (error) {
             logger.error('Gagal menghapus foto profil', {
                 module: 'profile',
@@ -260,19 +342,21 @@ export const profileModule = new Elysia()
                 error,
             });
             set.status = 500;
-            return ModalAlert({ status: 'error', msg: 'Gagal menghapus foto profil' });
+            return { error: 'Gagal menghapus foto profil' };
         }
     })
-    .post('/profile/friend-code/regenerate', async ({ set, user }) => {
+    .post('/friend-code/regenerate', async ({ set, user }) => {
         if (!user) {
             set.status = 401;
-            return ModalAlert({ status: 'error', msg: 'Silakan masuk terlebih dahulu' });
+            return { error: 'Silakan masuk terlebih dahulu' };
         }
 
         try {
-            await profileService.regenerateFriendCode(user.id);
-            set.headers['HX-Refresh'] = 'true';
-            return ModalAlert({ status: 'success', msg: 'Kode pertemanan baru berhasil dibuat' });
+            const friendCode = await profileService.regenerateFriendCode(user.id);
+            return {
+                friendCode,
+                message: 'Kode pertemanan baru berhasil dibuat',
+            };
         } catch (error) {
             logger.error('Gagal memperbarui kode pertemanan', {
                 module: 'profile',
@@ -280,23 +364,10 @@ export const profileModule = new Elysia()
                 error,
             });
             set.status = 500;
-            return ModalAlert({ status: 'error', msg: 'Gagal memperbarui kode pertemanan' });
+            return { error: 'Gagal memperbarui kode pertemanan' };
         }
-    })
-    .get(
-        '/avatars/:filename',
-        async ({ params: { filename }, set }) => {
-            const safeName = basename(filename);
-            const response = await storage.getResponse(`avatars/${safeName}`, {
-                cacheControl: 'public, max-age=86400',
-            });
-            if (!response) {
-                set.status = 404;
-                return 'Avatar tidak ditemukan';
-            }
-            return response;
-        },
-        { params: avatarFilenameParamsSchema }
-    );
+    });
+
+export const profileModule = new Elysia().use(publicAvatarRoutes).use(protectedProfileRoutes);
 
 export default profileModule;

@@ -3,7 +3,7 @@ import { Elysia } from 'elysia';
 import { config } from '../../config';
 import { authService } from './service';
 
-export const WS_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+export const WS_TOKEN_TTL_MS = 5 * 60 * 1000;
 const WS_TOKEN_DOMAIN = 'chatify:ws-token:v1';
 
 function computeWsTokenSignature(

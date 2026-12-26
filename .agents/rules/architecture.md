@@ -1,45 +1,29 @@
----
-trigger: always_on
----
-
 # Feature-Based Architecture
 
-This project follows a **feature-based modular monolith architecture** centered around `src/modules/<feature>/`, `src/infra/`, and `src/shared/`.
+This project uses a **two-directory full-stack layout** (`backend/` and `frontend/`) with feature-based modular organization inside each app.
 
-## Dependency Direction
+## Backend (`backend/`)
 
+### Dependency Direction
 - `src/index.ts` → `src/app.ts` → `src/modules/*` → `src/shared/*` & `src/infra/*`
 - `src/shared/` and `src/infra/` must **never** import from `src/modules/*`.
 - `src/config.ts` may be imported by `src/index.ts`, `src/app.ts`, `src/infra/*`, `src/shared/*`, and `src/modules/*`.
 
-## Feature Modules (`src/modules/<feature>/`)
-
-- Group code by business capability/domain (`auth`, `profile`, `contacts`, `chat`) rather than by technical layer at the top level.
-- Each feature module is self-contained and organized into:
-  - `index.ts` — Elysia module (`new Elysia(...)`) defining HTTP routes, WebSocket handlers, and route-level hooks/middleware.
+### Feature Modules (`backend/src/modules/<feature>/`)
+- Group code by domain (`auth`, `profile`, `contacts`, `chat`) rather than technical layer at the top level.
+- Each module contains:
+  - `index.ts` (and optional `routes/*.ts`) — Elysia routes returning JSON/binary responses and WebSocket JSON handlers.
   - `model.ts` — Zod validation schemas (`z`) and inferred domain/request types (`z.infer<typeof ...>`).
-  - `service.ts` — Feature business logic and Drizzle ORM queries.
-  - `views.tsx` — Feature-specific JSX pages and HTMX partial components.
-- Register every feature module in `src/app.ts` via `.use(<feature>Module)`. Do not define feature routes or business logic directly in `src/index.ts` or `src/app.ts`.
+  - `service.ts` (or `services/*.ts`) — Business logic and Drizzle ORM queries.
+- Register every feature module in `backend/src/app.ts` via `.use(<feature>Module)`.
 
-## Cross-Feature Communication & Boundaries
+### Cross-Feature Communication & Boundaries
+- Import only from another feature's `service.ts`, `model.ts`, `presence.ts`, or `session.ts`—never import another feature's route files.
+- Keep `backend/src/infra/` for technical I/O (`db.ts`, `schema.ts`, `storage.ts`, `logger.ts`, `rateLimit.ts`, `seed.ts`) and `backend/src/shared/` for pure cross-feature utilities (`idGenerator.ts`, `http.ts`).
 
-- Keep feature internals encapsulated. When another feature needs data or behavior (e.g., `chat` validating a user session via `auth`, checking blocks via `contacts`, or updating last seen via `profile`), import only from the target feature's `service.ts`, `model.ts`, or `session.ts`—never reach into another feature's `views.tsx` or `index.ts`.
-- Avoid circular dependencies between modules in `src/modules/`. If two or more features share pure utilities or UI components, promote them to `src/shared/`; if they share technical I/O or infrastructure, place it in `src/infra/`.
+## Frontend (`frontend/`)
 
-## Infrastructure Layer (`src/infra/`)
-
-- Reserve `src/infra/` for technical infrastructure and I/O adapters shared across features:
-  - `db.ts` & `schema.ts` — SQLite (`bun:sqlite`) + Drizzle ORM client and schema definitions.
-  - `seed.ts` — Development database seeding script.
-  - `storage.ts` — S3-compatible object storage adapter (with in-memory store for `test`).
-  - `logger.ts` — Structured application logger.
-  - `rateLimit.ts` — Request & WebSocket rate limiter.
-
-## Shared Layer (`src/shared/`)
-
-- Reserve `src/shared/` strictly for pure cross-feature utilities and reusable UI components:
-  - `views/layout.tsx` — App-wide `Layout`.
-  - `components/*.tsx` — Reusable cross-feature UI components.
-  - Pure utilities (e.g., `idGenerator.ts`).
-- Do not place feature-specific business logic, feature-specific views, or feature-specific components inside `src/shared/` or `src/infra/`.
+- `src/app/` — App router, providers, auth guard, and shell.
+- `src/lib/` — Infrastructure clients (`api.ts`, `ws.ts`, `db.ts`, `crypto/`).
+- `src/features/<feature>/` — Domain UI, hooks, and feature state (`auth`, `chat`, `contacts`, `profile`).
+- `src/shared/` — Reusable cross-feature UI components and pure helpers.

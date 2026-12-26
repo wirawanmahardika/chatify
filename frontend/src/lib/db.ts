@@ -1,0 +1,71 @@
+import Dexie, { type Table } from 'dexie'
+
+export interface StoredIdentityKey {
+  userId: string
+  publicJwk: JsonWebKey
+  privateJwk: JsonWebKey
+  updatedAt: number
+}
+
+export interface DecryptedMessageRecord {
+  id: number
+  roomId: string
+  userId: string
+  username: string
+  plaintext: string
+  createdAt: string
+  updatedAt: number
+}
+
+class ChatifyLocalDB extends Dexie {
+  identityKeys!: Table<StoredIdentityKey, string>
+  decryptedMessages!: Table<DecryptedMessageRecord, number>
+
+  constructor() {
+    super('chatify-local-v2')
+    this.version(1).stores({
+      identityKeys: 'userId',
+      decryptedMessages: 'id, roomId, createdAt',
+    })
+  }
+}
+
+export const localDb = new ChatifyLocalDB()
+
+export async function cacheDecryptedMessage(record: Omit<DecryptedMessageRecord, 'updatedAt'>) {
+  try {
+    await localDb.decryptedMessages.put({
+      ...record,
+      updatedAt: Date.now(),
+    })
+  } catch {
+    // Abaikan jika IndexedDB tidak tersedia (mode private ketat)
+  }
+}
+
+export async function searchDecryptedRoomMessages(
+  roomId: string,
+  query: string,
+  limit = 30,
+): Promise<DecryptedMessageRecord[]> {
+  const normalized = query.trim().toLowerCase()
+  if (normalized.length < 2) return []
+
+  try {
+    const allInRoom = await localDb.decryptedMessages.where('roomId').equals(roomId).toArray()
+    return allInRoom
+      .filter((item) => item.plaintext.toLowerCase().includes(normalized))
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit)
+  } catch {
+    return []
+  }
+}
+
+export async function clearDecryptedCacheForRoom(roomId: string) {
+  try {
+    await localDb.decryptedMessages.where('roomId').equals(roomId).delete()
+  } catch {
+    // Abaikan
+  }
+}

@@ -12,6 +12,10 @@ const envSchema = z
         COOKIE_SECRET: z.string().optional(),
         WS_URL: z.string().optional(),
         ALLOWED_ORIGINS: z.string().optional(),
+        TRUST_PROXY: z
+            .enum(['true', 'false', '1', '0'])
+            .optional()
+            .transform((val) => val === 'true' || val === '1'),
         S3_ENDPOINT: z.string().optional(),
         S3_REGION: z.string().default('us-east-1'),
         S3_BUCKET: z.string().optional(),
@@ -19,7 +23,15 @@ const envSchema = z
         S3_SECRET_ACCESS_KEY: z.string().optional(),
     })
     .superRefine((data, ctx) => {
-        if (data.NODE_ENV !== 'test') {
+        const hasAnyS3 = Boolean(
+            data.S3_ENDPOINT?.trim() ||
+                data.S3_BUCKET?.trim() ||
+                data.S3_ACCESS_KEY_ID?.trim() ||
+                data.S3_SECRET_ACCESS_KEY?.trim()
+        );
+        const requireS3 = data.NODE_ENV === 'production' || (data.NODE_ENV !== 'test' && hasAnyS3);
+
+        if (requireS3) {
             if (!data.S3_ENDPOINT?.trim()) {
                 ctx.addIssue({
                     code: 'custom',
@@ -148,6 +160,7 @@ const envSchema = z
                       .map((item) => item.trim())
                       .filter(Boolean)
                 : [],
+            TRUST_PROXY: data.TRUST_PROXY ?? false,
             S3_ENDPOINT: data.S3_ENDPOINT?.trim() || undefined,
             S3_REGION: data.S3_REGION.trim() || 'us-east-1',
             S3_BUCKET: data.S3_BUCKET?.trim() || undefined,

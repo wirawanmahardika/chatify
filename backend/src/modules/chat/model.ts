@@ -7,31 +7,11 @@ export const roomSchema = z.object({
     id: z.string(),
     name: z.string().nullable(),
     type: roomTypeSchema,
+    currentKeyVersion: z.number().optional(),
     createdBy: z.string().nullable().optional(),
     createdAt: z.date(),
 });
 export type Room = z.infer<typeof roomSchema>;
-
-export const roomWithDetailsSchema = z.object({
-    id: z.string(),
-    name: z.string().nullable(),
-    type: roomTypeSchema,
-    opponentId: z.string().nullable(),
-    opponentName: z.string().nullable(),
-    opponentAvatarUrl: z.string().nullable().optional(),
-    isOpponentOnline: z.boolean(),
-    memberCount: z.number(),
-    unreadCount: z.number(),
-    isMuted: z.boolean(),
-    lastMessage: z
-        .object({
-            sender: z.string(),
-            content: z.string(),
-            createdAt: z.date(),
-        })
-        .nullable(),
-});
-export type RoomWithDetails = z.infer<typeof roomWithDetailsSchema>;
 
 export const E2E_PREFIX = 'e2e:v1:';
 export const E2E_CIPHERTEXT_REGEX = /^e2e:v([1-9]\d*):/;
@@ -44,13 +24,42 @@ export const parseE2EKeyVersion = (value: string): number | null => {
 export const messageTypeSchema = z.enum(['text', 'image', 'file']);
 export type MessageType = z.infer<typeof messageTypeSchema>;
 
+export const roomLastMessageSchema = z.object({
+    id: z.number(),
+    senderId: z.string(),
+    senderName: z.string(),
+    type: messageTypeSchema,
+    content: z.string(),
+    isEncrypted: z.boolean(),
+    isDeleted: z.boolean(),
+    createdAt: z.date(),
+});
+export type RoomLastMessage = z.infer<typeof roomLastMessageSchema>;
+
+export const roomWithDetailsSchema = z.object({
+    id: z.string(),
+    name: z.string().nullable(),
+    type: roomTypeSchema,
+    opponentId: z.string().nullable(),
+    opponentName: z.string().nullable(),
+    opponentDisplayName: z.string().nullable().optional(),
+    opponentAvatarUrl: z.string().nullable().optional(),
+    opponentLastSeenAt: z.date().nullable().optional(),
+    isOpponentOnline: z.boolean(),
+    memberCount: z.number(),
+    unreadCount: z.number(),
+    isMuted: z.boolean(),
+    lastMessage: roomLastMessageSchema.nullable(),
+});
+export type RoomWithDetails = z.infer<typeof roomWithDetailsSchema>;
+
 export const messageSchema = z.object({
     id: z.number(),
     roomId: z.string(),
     userId: z.string(),
     type: messageTypeSchema,
     content: z.string(),
-    isEncrypted: z.boolean().optional(),
+    isEncrypted: z.boolean(),
     attachmentUrl: z.string().nullable().optional(),
     attachmentName: z.string().nullable().optional(),
     createdAt: z.date(),
@@ -59,6 +68,7 @@ export type Message = z.infer<typeof messageSchema>;
 
 export const messageWithUserSchema = messageSchema.extend({
     username: z.string(),
+    displayName: z.string().nullable().optional(),
 });
 export type MessageWithUser = z.infer<typeof messageWithUserSchema>;
 
@@ -81,8 +91,10 @@ export type ReactionSummary = z.infer<typeof reactionSummarySchema>;
 export const replyPreviewSchema = z.object({
     id: z.number(),
     username: z.string(),
+    displayName: z.string().nullable().optional(),
     type: messageTypeSchema,
     content: z.string(),
+    isEncrypted: z.boolean(),
     isDeleted: z.boolean(),
 });
 export type ReplyPreview = z.infer<typeof replyPreviewSchema>;
@@ -176,18 +188,86 @@ export type WsConnectQuery = z.infer<typeof wsConnectQuerySchema>;
 
 export const wsIncomingMessageSchema = z.discriminatedUnion('type', [
     z.object({
-        type: z.literal('chatting'),
+        type: z.literal('message:send'),
         roomId: z.string().min(1, 'ID ruang obrolan wajib diisi'),
-        message: messageContentSchema,
+        content: messageContentSchema,
         replyToId: optionalPositiveIntSchema,
+        clientTempId: z.string().max(100).optional(),
     }),
     z.object({
-        type: z.literal('typing'),
+        type: z.literal('typing:update'),
         roomId: z.string().min(1, 'ID ruang obrolan wajib diisi'),
         isTyping: z.boolean(),
     }),
+    z.object({
+        type: z.literal('room:read'),
+        roomId: z.string().min(1, 'ID ruang obrolan wajib diisi'),
+    }),
+    z.object({
+        type: z.literal('ping'),
+    }),
 ]);
 export type WsIncomingMessage = z.infer<typeof wsIncomingMessageSchema>;
+
+export type WsServerEvent =
+    | {
+          type: 'message:new';
+          roomId: string;
+          message: ChatMessage;
+          clientTempId?: string;
+      }
+    | {
+          type: 'message:updated';
+          roomId: string;
+          message: ChatMessage;
+      }
+    | {
+          type: 'message:error';
+          roomId: string;
+          clientTempId?: string;
+          error: string;
+      }
+    | {
+          type: 'typing:update';
+          roomId: string;
+          userId: string;
+          username: string;
+          displayName: string | null;
+          isTyping: boolean;
+      }
+    | {
+          type: 'presence:update';
+          userId: string;
+          isOnline: boolean;
+          lastSeenAt: string | null;
+      }
+    | {
+          type: 'receipt:read';
+          roomId: string;
+          readerId: string;
+          readUpTo: string;
+          messageIds: number[];
+      }
+    | {
+          type: 'room:created';
+          roomId: string;
+      }
+    | {
+          type: 'room:updated';
+          roomId: string;
+      }
+    | {
+          type: 'room:removed';
+          roomId: string;
+      }
+    | {
+          type: 'session:revoked';
+          reason: string;
+      }
+    | {
+          type: 'pong';
+          serverTime: number;
+      };
 
 export const directRoomBodySchema = z.object({
     targetUserId: z.string().trim().min(1, 'ID pengguna tujuan wajib diisi'),
@@ -200,7 +280,7 @@ export const createGroupBodySchema = z.object({
         .trim()
         .min(2, 'Nama grup minimal 2 karakter')
         .max(50, 'Nama grup maksimal 50 karakter'),
-    memberIds: z.union([z.array(z.string()), z.string()]).optional(),
+    memberIds: z.array(z.string().trim().min(1)).max(100).optional(),
 });
 export type CreateGroupBody = z.infer<typeof createGroupBodySchema>;
 
@@ -223,6 +303,10 @@ export const uploadFilenameParamsSchema = z.object({
 
 export const messagesQuerySchema = z.object({
     beforeId: optionalPositiveIntSchema,
+    limit: z.preprocess(
+        (value) => (value === '' || value === null || value === undefined ? undefined : value),
+        z.coerce.number().int().min(1).max(100).default(30)
+    ),
 });
 
 export const messageParamsSchema = z.object({
@@ -238,7 +322,3 @@ export const reactionBodySchema = z.object({
     emoji: reactionEmojiSchema,
 });
 export type ReactionBody = z.infer<typeof reactionBodySchema>;
-
-export const searchMessagesQuerySchema = z.object({
-    q: z.string().trim().max(100, 'Kata kunci pencarian terlalu panjang').default(''),
-});

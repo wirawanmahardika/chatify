@@ -8,11 +8,10 @@ export const addFriendshipBodySchema = z.object({
 });
 export type AddFriendshipBody = z.infer<typeof addFriendshipBodySchema>;
 
-export const updateStatusFriendshipSchema = z.object({
-    id: z.string().trim().min(1, 'ID pengguna wajib diisi'),
+export const updateRequestStatusBodySchema = z.object({
     status: z.enum(['accepted', 'rejected', 'blocked']),
 });
-export type UpdateStatusFriendship = z.infer<typeof updateStatusFriendshipSchema>;
+export type UpdateRequestStatusBody = z.infer<typeof updateRequestStatusBodySchema>;
 
 export const blockUserBodySchema = z.object({
     id: z.string().trim().min(1, 'ID pengguna wajib diisi'),
@@ -28,7 +27,7 @@ export const inviteCodeParamsSchema = z.object({
 });
 
 export const searchUserQuerySchema = z.object({
-    q: z.string().trim().max(50, 'Kata kunci pencarian terlalu panjang').default(''),
+    q: z.string().trim().max(100, 'Kata kunci pencarian terlalu panjang').default(''),
 });
 
 export const relationStatusSchema = z.enum([
@@ -44,7 +43,9 @@ export const userSearchResultSchema = z.object({
     id: z.string(),
     friendCode: z.string(),
     username: z.string(),
+    displayName: z.string().nullable().optional(),
     avatarUrl: z.string().nullable().optional(),
+    bio: z.string().nullable().optional(),
     relationStatus: relationStatusSchema,
 });
 export type UserSearchResult = z.infer<typeof userSearchResultSchema>;
@@ -55,7 +56,9 @@ export const requestFriendshipSchema = z.object({
     status: friendshipStatusSchema,
     direction: z.enum(['incoming', 'outgoing']),
     username: z.string(),
+    displayName: z.string().nullable().optional(),
     avatarUrl: z.string().nullable().optional(),
+    customStatus: z.string().nullable().optional(),
     createdAt: z.date(),
 });
 export type RequestFriendship = z.infer<typeof requestFriendshipSchema>;
