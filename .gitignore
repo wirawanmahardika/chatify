@@ -1,21 +1,17 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
-/.pnp
+node_modules/
+.pnp
 .pnp.js
 
 # testing
-/coverage
-
-# next.js
-/.next/
-/out/
+coverage/
 
 # production
-/build
-/dist
-/server
+build/
+dist/
+server
 
 # misc
 .DS_Store
@@ -48,6 +44,6 @@ data/
 *.db
 *.db-wal
 *.db-shm
-public/style.css
+backend/public/style.css
 tmp
 repomix-output.*

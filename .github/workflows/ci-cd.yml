@@ -30,26 +30,33 @@ jobs:
           bun-version: latest
 
       - name: Install dependencies
+        working-directory: backend
         run: bun install --frozen-lockfile
 
       - name: Build CSS (Tailwind)
+        working-directory: backend
         run: bunx @tailwindcss/cli -i ./public/input.css -o ./public/style.css --minify
 
       - name: Lint (Biome)
+        working-directory: backend
         run: bun run lint
 
       - name: Typecheck (TypeScript)
+        working-directory: backend
         run: bun run typecheck
 
       - name: Verify HTMX v4 compatibility
+        working-directory: backend
         run: bunx htmx.org upgrade-check --ext .tsx -- ./src ./public
 
       - name: Run unit & integration tests
+        working-directory: backend
         env:
           NODE_ENV: test
         run: bun test
 
       - name: Build CSS & self-contained server binary
+        working-directory: backend
         run: bun run build
 
       - name: Validate deployment secrets
@@ -98,7 +105,7 @@ jobs:
           ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" "mkdir -p '${VPS_DEPLOY_PATH}'"
 
           # Upload ke file sementara (menghindari error 'Text file busy')
-          rsync -az --progress -e "ssh $SSH_OPTS" ./server "${VPS_USER}@${VPS_HOST}:${VPS_DEPLOY_PATH}/server.new"
+          rsync -az --progress -e "ssh $SSH_OPTS" ./backend/server "${VPS_USER}@${VPS_HOST}:${VPS_DEPLOY_PATH}/server.new"
 
           # Swap atomik + restart systemd + verifikasi & rollback otomatis jika gagal start
           ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" bash -s -- "${VPS_DEPLOY_PATH}" "${VPS_SERVICE_NAME}" << 'EOF'
