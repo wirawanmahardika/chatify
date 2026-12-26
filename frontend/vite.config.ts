@@ -25,9 +25,10 @@ export default defineConfig({
         changeOrigin: true,
       },
       '/ws': {
-        target: 'ws://localhost:3000',
+        target: 'http://localhost:3000',
         ws: true,
-        changeOrigin: true,
+        // Pertahankan header Host asli (mis. localhost:5173) agar cocok dengan Origin pada validasi WS backend
+        changeOrigin: false,
       },
     },
   },

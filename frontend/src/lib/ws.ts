@@ -10,6 +10,7 @@ class ChatWebSocketClient {
   private socket: WebSocket | null = null
   private status: WsConnectionStatus = 'disconnected'
   private shouldReconnect = false
+  private isOpening = false
   private reconnectAttempt = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private pingTimer: ReturnType<typeof setInterval> | null = null
@@ -45,7 +46,12 @@ class ChatWebSocketClient {
 
   connect(initialToken?: string) {
     this.shouldReconnect = true
-    if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.isOpening ||
+      (this.socket &&
+        (this.socket.readyState === WebSocket.OPEN ||
+          this.socket.readyState === WebSocket.CONNECTING))
+    ) {
       return
     }
     void this.openSocket(initialToken)
@@ -53,6 +59,7 @@ class ChatWebSocketClient {
 
   disconnect() {
     this.shouldReconnect = false
+    this.isOpening = false
     this.clearTimers()
     if (this.socket) {
       this.socket.close(1000, 'Client disconnect')
@@ -85,7 +92,8 @@ class ChatWebSocketClient {
   }
 
   private async openSocket(providedToken?: string) {
-    if (!this.shouldReconnect) return
+    if (!this.shouldReconnect || this.isOpening) return
+    this.isOpening = true
     this.setStatus('connecting')
 
     let token = providedToken
@@ -94,9 +102,17 @@ class ChatWebSocketClient {
         const res = await authApi.wsToken()
         token = res.wsToken
       } catch {
+        this.isOpening = false
+        this.setStatus('disconnected')
         this.scheduleReconnect()
         return
       }
+    }
+
+    if (!this.shouldReconnect) {
+      this.isOpening = false
+      this.setStatus('disconnected')
+      return
     }
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -106,6 +122,7 @@ class ChatWebSocketClient {
     this.socket = ws
 
     ws.onopen = () => {
+      this.isOpening = false
       this.reconnectAttempt = 0
       this.setStatus('connected')
       this.startHeartbeat()
@@ -127,6 +144,7 @@ class ChatWebSocketClient {
     }
 
     ws.onclose = (closeEvent) => {
+      this.isOpening = false
       this.clearTimers()
       this.socket = null
       this.setStatus('disconnected')

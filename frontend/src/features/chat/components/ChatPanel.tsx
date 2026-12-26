@@ -434,7 +434,7 @@ export function ChatPanel({
       {/* Panel Pencarian Lokal (mendukung pesan terenkripsi!) */}
       {showSearch && (
         <div className="animate-fade-up border-b border-base-300/80 bg-base-100/95 px-4 py-3 shadow-xs backdrop-blur-md">
-          <div className="mx-auto max-w-4xl">
+          <div className="w-full">
             <div className="flex items-center gap-2">
               <div className="flex h-10 grow items-center gap-2 rounded-xl border border-base-300 bg-base-200/60 px-3 focus-within:border-primary focus-within:bg-base-100">
                 <Search className="size-4 shrink-0 text-base-content/45" />
@@ -532,7 +532,7 @@ export function ChatPanel({
           </div>
         )}
 
-        <div className="mx-auto flex max-w-4xl flex-col">
+        <div className="flex w-full flex-col">
           {allMessages.map((msg, idx) => {
             const prev = allMessages[idx - 1]
             const next = allMessages[idx + 1]
@@ -602,7 +602,7 @@ export function ChatPanel({
       {/* Indikator progres unggah */}
       {uploadProgress !== null && (
         <div className="border-t border-base-300/80 bg-base-100/95 px-4 py-2.5 backdrop-blur-md">
-          <div className="mx-auto max-w-4xl">
+          <div className="w-full">
             <div className="flex items-center justify-between text-xs font-medium text-base-content/75">
               <span>Mengenkripsi & mengunggah lampiran...</span>
               <span className="font-mono text-primary">{uploadProgress}%</span>
@@ -614,7 +614,7 @@ export function ChatPanel({
 
       {/* Composer Mengambang */}
       <footer className="shrink-0 border-t border-base-300/75 bg-base-100/90 px-3 py-3 backdrop-blur-md sm:px-5">
-        <div className="mx-auto max-w-4xl">
+        <div className="w-full">
           {/* Bar Balas / Edit */}
           {(replyTarget || editTarget) && (
             <div className="animate-fade-up mb-2 flex items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/8 px-3.5 py-2 text-xs">
