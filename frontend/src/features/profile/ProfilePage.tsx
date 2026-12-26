@@ -21,7 +21,7 @@ export function ProfilePage() {
         </div>
 
         <ProfileIdentityCard key={user.id} user={user} />
-        <ProfileE2EECard hasE2eeBackup={user.hasE2eeBackup} />
+        <ProfileE2EECard hasE2eeBackup={user.hasE2eeBackup} username={user.username} />
         <ProfileSecurityCards />
       </div>
     </div>

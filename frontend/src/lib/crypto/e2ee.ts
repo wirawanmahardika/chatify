@@ -1,5 +1,6 @@
 import { e2eeApi } from '../api'
 import { localDb } from '../db'
+import { normalizeBackupSecret } from './recoveryKey'
 
 export const E2E_CIPHER_REGEX = /^e2e:v([1-9]\d*):/
 const E2E_BLOB_MAGIC = [0x45, 0x32, 0x45, 0x31] // "E2E1"
@@ -303,7 +304,8 @@ export const e2eeEngine = {
   },
 
   async createKeyBackup(passphrase: string): Promise<void> {
-    if (passphrase.length < 8) {
+    const secret = normalizeBackupSecret(passphrase)
+    if (secret.length < 8) {
       throw new E2EEError('Passphrase pemulihan minimal 8 karakter', 'CRYPTO_FAILED')
     }
     const identity = await this.ensureIdentityKey()
@@ -313,7 +315,7 @@ export const e2eeEngine = {
 
     const salt = crypto.getRandomValues(new Uint8Array(16))
     const iv = crypto.getRandomValues(new Uint8Array(12))
-    const wrappingKey = await deriveBackupKey(passphrase, salt, PBKDF2_ITERATIONS)
+    const wrappingKey = await deriveBackupKey(secret, salt, PBKDF2_ITERATIONS)
 
     const payload = new TextEncoder().encode(
       JSON.stringify({
@@ -338,8 +340,9 @@ export const e2eeEngine = {
   },
 
   async restoreKeyBackup(passphrase: string): Promise<void> {
-    if (!passphrase) {
-      throw new E2EEError('Passphrase pemulihan wajib diisi', 'CRYPTO_FAILED')
+    const secret = normalizeBackupSecret(passphrase)
+    if (!secret) {
+      throw new E2EEError('Passphrase atau kode pemulihan wajib diisi', 'CRYPTO_FAILED')
     }
     const [me, backupData] = await Promise.all([e2eeApi.me(), e2eeApi.backup()])
     if (!backupData.encryptedPrivateKey) {
@@ -356,14 +359,15 @@ export const e2eeEngine = {
     const salt = base64ToBytes(envelope.salt)
     const iv = base64ToBytes(envelope.iv)
     const cipher = base64ToBytes(envelope.cipher)
-    const iter = Number(envelope.iter) || PBKDF2_ITERATIONS
+    const rawIter = Number(envelope.iter) || PBKDF2_ITERATIONS
+    const iter = Math.min(Math.max(rawIter, 100_000), 2_000_000)
 
-    const wrappingKey = await deriveBackupKey(passphrase, salt, iter)
+    const wrappingKey = await deriveBackupKey(secret, salt, iter)
     let decrypted: ArrayBuffer
     try {
       decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrappingKey, cipher)
     } catch {
-      throw new E2EEError('Passphrase pemulihan salah', 'CRYPTO_FAILED')
+      throw new E2EEError('Passphrase atau kode pemulihan salah', 'CRYPTO_FAILED')
     }
 
     const parsed = JSON.parse(new TextDecoder().decode(decrypted)) as {

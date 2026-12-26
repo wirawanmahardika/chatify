@@ -79,6 +79,14 @@ export async function clearDecryptedCacheForRoom(roomId: string) {
   }
 }
 
+export async function clearDecryptedMessages() {
+  try {
+    await localDb.decryptedMessages.clear()
+  } catch {
+    // Abaikan jika IndexedDB tidak tersedia
+  }
+}
+
 export async function clearAllLocalData() {
   try {
     await Promise.all([localDb.decryptedMessages.clear(), localDb.identityKeys.clear()])

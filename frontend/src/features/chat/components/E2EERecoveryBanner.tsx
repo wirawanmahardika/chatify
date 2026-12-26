@@ -1,6 +1,7 @@
-import { KeyRound, RefreshCw, ShieldAlert } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { KeyRound, RefreshCw, ShieldAlert, Upload } from 'lucide-react'
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
 import { e2eeEngine, type E2EEState } from '../../../lib/crypto/e2ee'
+import { parseRecoveryKitText } from '../../../lib/crypto/recoveryKey'
 import { useUiStore } from '../../../shared/stores/uiStore'
 
 export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) {
@@ -8,6 +9,7 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
   const [passphrase, setPassphrase] = useState('')
   const [loading, setLoading] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const pushToast = useUiStore((s) => s.pushToast)
 
   useEffect(() => {
@@ -18,11 +20,10 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
     return null
   }
 
-  const handleRestore = async (e: FormEvent) => {
-    e.preventDefault()
+  const restoreWithSecret = async (secret: string) => {
     setLoading(true)
     try {
-      await e2eeEngine.restoreKeyBackup(passphrase)
+      await e2eeEngine.restoreKeyBackup(secret)
       setPassphrase('')
       pushToast('success', 'Kunci E2EE berhasil dipulihkan di perangkat ini')
       onRestored?.()
@@ -30,6 +31,30 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
       pushToast('error', err instanceof Error ? err.message : 'Gagal memulihkan kunci E2EE')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleRestore = async (e: FormEvent) => {
+    e.preventDefault()
+    await restoreWithSecret(passphrase)
+  }
+
+  const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    try {
+      const content = await file.text()
+      const parsedKey = parseRecoveryKitText(content)
+      if (!parsedKey) {
+        pushToast('error', 'Kode pemulihan tidak ditemukan di dalam file .txt tersebut')
+        return
+      }
+      setPassphrase(parsedKey)
+      await restoreWithSecret(parsedKey)
+    } catch {
+      pushToast('error', 'Gagal membaca file kode pemulihan')
     }
   }
 
@@ -62,7 +87,7 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
             </p>
             <p className="mt-0.5 text-xs leading-relaxed text-base-content/75">
               {status === 'needs_restore'
-                ? 'Masukkan passphrase cadangan untuk membuka riwayat pesan terenkripsi di perangkat ini.'
+                ? 'Masukkan passphrase, kode pemulihan, atau unggah file .txt cadangan untuk membuka riwayat pesan terenkripsi di perangkat ini.'
                 : 'Akun ini belum memiliki cadangan kunci di server. Anda dapat mereset kunci untuk memulai enkripsi baru di perangkat ini (pesan lama tidak akan terbaca).'}
             </p>
           </div>
@@ -70,13 +95,13 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
 
         <div className="flex flex-wrap items-center gap-2">
           {status === 'needs_restore' && (
-            <form onSubmit={handleRestore} className="flex items-center gap-2">
+            <form onSubmit={handleRestore} className="flex flex-wrap items-center gap-2">
               <input
                 type="password"
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
-                placeholder="Passphrase cadangan"
-                className="input input-bordered input-sm w-44 rounded-xl bg-base-100"
+                placeholder="Passphrase / kode pemulihan"
+                className="input input-bordered input-sm w-48 rounded-xl bg-base-100"
                 required
               />
               <button
@@ -86,6 +111,23 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
               >
                 <KeyRound className="size-3.5" />
                 Pulihkan
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,text/plain"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => fileInputRef.current?.click()}
+                className="btn btn-outline btn-sm gap-1.5 rounded-xl"
+                title="Unggah file kode pemulihan (.txt)"
+              >
+                <Upload className="size-3.5" />
+                Unggah .txt
               </button>
             </form>
           )}

@@ -11,12 +11,13 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { authApi, roomsApi } from '../lib/api'
 import { e2eeEngine } from '../lib/crypto/e2ee'
-import { clearAllLocalData } from '../lib/db'
+import { clearAllLocalData, clearDecryptedMessages } from '../lib/db'
 import { type WsConnectionStatus, wsClient } from '../lib/ws'
 import { Avatar } from '../shared/components/Avatar'
 import { useUiStore } from '../shared/stores/uiStore'
 import { getDisplayName } from '../shared/utils/format'
 import { useAuthSession } from './authQuery'
+import { LogoutModal } from './LogoutModal'
 
 export function AppShell() {
   const navigate = useNavigate()
@@ -27,6 +28,7 @@ export function AppShell() {
   const pushToast = useUiStore((s) => s.pushToast)
   const clearSessionState = useUiStore((s) => s.clearSessionState)
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>(wsClient.getStatus())
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false)
 
   const user = session?.user
 
@@ -46,15 +48,26 @@ export function AppShell() {
   }, [])
 
   const logoutMutation = useMutation({
-    mutationFn: () => authApi.logout(),
-    onSettled: async () => {
+    mutationFn: async (_opts: { keepLocalKey: boolean }) => authApi.logout(),
+    onSettled: async (_data, _error, variables) => {
+      const keepLocalKey = variables?.keepLocalKey ?? false
+      setLogoutModalOpen(false)
       wsClient.disconnect()
       e2eeEngine.clearMemoryCache()
-      await clearAllLocalData()
+      if (keepLocalKey) {
+        await clearDecryptedMessages()
+      } else {
+        await clearAllLocalData()
+      }
       clearSessionState()
       queryClient.setQueryData(['auth', 'me'], null)
       queryClient.clear()
-      pushToast('info', 'Anda telah keluar')
+      pushToast(
+        'info',
+        keepLocalKey
+          ? 'Anda telah keluar. Kunci enkripsi tetap disimpan di perangkat ini.'
+          : 'Anda telah keluar dan data lokal telah dibersihkan.',
+      )
       navigate('/login', { replace: true })
     },
   })
@@ -174,9 +187,10 @@ export function AppShell() {
           <button
             type="button"
             disabled={logoutMutation.isPending}
-            onClick={() => logoutMutation.mutate()}
+            onClick={() => setLogoutModalOpen(true)}
             className="flex size-10 items-center justify-center rounded-xl text-error/80 transition hover:bg-error/10 hover:text-error"
             title="Keluar"
+            aria-label="Keluar"
           >
             <LogOut className="size-4.5" />
           </button>
@@ -229,13 +243,26 @@ export function AppShell() {
         </button>
         <button
           type="button"
-          onClick={() => logoutMutation.mutate()}
+          onClick={() => setLogoutModalOpen(true)}
           className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-medium text-error"
         >
           <LogOut className="size-5" />
           <span>Keluar</span>
         </button>
       </nav>
+
+      {logoutModalOpen && (
+        <LogoutModal
+          hasE2eeBackup={Boolean(user?.hasE2eeBackup)}
+          isPending={logoutMutation.isPending}
+          onClose={() => setLogoutModalOpen(false)}
+          onSetupBackup={() => {
+            setLogoutModalOpen(false)
+            navigate('/profile#e2ee')
+          }}
+          onConfirmLogout={(keepLocalKey) => logoutMutation.mutate({ keepLocalKey })}
+        />
+      )}
     </div>
   )
 }
