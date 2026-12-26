@@ -7,13 +7,14 @@ import {
   UserCog,
   Users,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { authApi, roomsApi } from '../lib/api'
 import { e2eeEngine } from '../lib/crypto/e2ee'
 import { clearAllLocalData, clearDecryptedMessages } from '../lib/db'
-import { type WsConnectionStatus, wsClient } from '../lib/ws'
+import { wsClient } from '../lib/ws'
 import { Avatar } from '../shared/components/Avatar'
+import { useWsStatus } from '../shared/hooks/useRealtimeStatus'
 import { useUiStore } from '../shared/stores/uiStore'
 import { getDisplayName } from '../shared/utils/format'
 import { useAuthSession } from './authQuery'
@@ -27,7 +28,7 @@ export function AppShell() {
   const toggleTheme = useUiStore((s) => s.toggleTheme)
   const pushToast = useUiStore((s) => s.pushToast)
   const clearSessionState = useUiStore((s) => s.clearSessionState)
-  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>(wsClient.getStatus())
+  const wsStatus = useWsStatus()
   const [logoutModalOpen, setLogoutModalOpen] = useState(false)
 
   const user = session?.user
@@ -42,10 +43,6 @@ export function AppShell() {
     (acc, room) => acc + (room.unreadCount || 0),
     0,
   )
-
-  useEffect(() => {
-    return wsClient.subscribeStatus(setWsStatus)
-  }, [])
 
   const logoutMutation = useMutation({
     mutationFn: async (_opts: { keepLocalKey: boolean }) => authApi.logout(),

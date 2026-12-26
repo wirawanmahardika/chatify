@@ -170,7 +170,6 @@ export const e2eeEngine = {
 
   subscribeStatus(listener: StatusListener): () => void {
     statusListeners.add(listener)
-    listener(currentStatus)
     return () => {
       statusListeners.delete(listener)
     }

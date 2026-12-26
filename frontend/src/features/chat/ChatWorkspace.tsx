@@ -8,7 +8,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useAuthSession } from '../../app/authQuery'
 import { roomsApi } from '../../lib/api'
@@ -16,6 +16,7 @@ import { e2eeEngine, isE2EECiphertext } from '../../lib/crypto/e2ee'
 import { type DecryptedMessageRecord, searchAllDecryptedMessages } from '../../lib/db'
 import type { RoomSummary } from '../../lib/types'
 import { Avatar } from '../../shared/components/Avatar'
+import { useE2EEKeyGeneration } from '../../shared/hooks/useRealtimeStatus'
 import { formatMessageTime, formatRoomTime, getDisplayName } from '../../shared/utils/format'
 import { ChatPanel } from './components/ChatPanel'
 import { HighlightMatch } from './components/ChatSearchBar'
@@ -45,10 +46,7 @@ function RoomListItem({
 
   const [decrypted, setDecrypted] = useState<{ cipher: string; text: string } | null>(null)
   const decryptedCipherRef = useRef<string | null>(null)
-  const keyGen = useSyncExternalStore(
-    e2eeEngine.subscribeKeyGeneration,
-    e2eeEngine.getKeyGeneration,
-  )
+  const keyGen = useE2EEKeyGeneration()
 
   useEffect(() => {
     if (!cipherToDecrypt) return

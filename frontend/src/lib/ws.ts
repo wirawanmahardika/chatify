@@ -30,7 +30,6 @@ class ChatWebSocketClient {
 
   subscribeStatus(handler: StatusHandler): () => void {
     this.statusListeners.add(handler)
-    handler(this.status)
     return () => {
       this.statusListeners.delete(handler)
     }

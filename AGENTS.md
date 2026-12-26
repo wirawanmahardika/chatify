@@ -3,12 +3,12 @@
 Chatify is a real-time chat web application (WhatsApp Web style, email/username based without requiring a phone number) split into two directories:
 
 - `backend/` — **Bun**, **Elysia**, **SQLite** (`bun:sqlite`), **Drizzle ORM**, **Zod** (REST JSON API + WebSocket JSON Hub)
-- `frontend/` — **React 19**, **Vite 8**, **TypeScript**, **Tailwind CSS v4 + DaisyUI v5**, **TanStack Query**, **Zustand**, **Dexie.js** (IndexedDB local-first cache & E2EE)
+- `frontend/` — **React 19**, **Vite 8**, **TypeScript**, **Tailwind CSS v4 + DaisyUI v5**, **TanStack Query**, **Zustand**, **Dexie.js** (IndexedDB untuk kunci E2EE & indeks pencarian pesan lokal)
 
 ## Tech Stack
 
 - **Backend**: Bun, Elysia (`elysia`), SQLite (`bun:sqlite`) + Drizzle ORM (`drizzle-orm`, `drizzle-kit`), **Zod** exclusively (`zod` for env config in `backend/src/config.ts`, HTTP/WS validation, and domain schemas)
-- **Frontend**: React 19 + React Compiler, Vite 8, React Router, TanStack Query, Zustand, Dexie.js, Zod, Tailwind CSS v4 + DaisyUI v5, Lucide icons, Web Crypto API (E2EE)
+- **Frontend**: React 19 + React Compiler, Vite 8, React Router, TanStack Query, Zustand, Dexie.js, Tailwind CSS v4 + DaisyUI v5, Lucide icons, Web Crypto API (E2EE)
 
 ## Project Structure
 

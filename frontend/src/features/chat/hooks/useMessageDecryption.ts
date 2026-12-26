@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { e2eeEngine, isE2EECiphertext } from '../../../lib/crypto/e2ee'
 import { cacheDecryptedMessage, removeDecryptedMessage } from '../../../lib/db'
 import type { ChatMessage } from '../../../lib/types'
+import { useE2EEKeyGeneration } from '../../../shared/hooks/useRealtimeStatus'
 
 export interface DecryptedMessageState {
   resolvedText: string
@@ -13,10 +14,7 @@ export interface DecryptedMessageState {
 
 export function useMessageDecryption(message: ChatMessage): DecryptedMessageState {
   const isDeleted = Boolean(message.deletedAt)
-  const keyGen = useSyncExternalStore(
-    e2eeEngine.subscribeKeyGeneration,
-    e2eeEngine.getKeyGeneration,
-  )
+  const keyGen = useE2EEKeyGeneration()
 
   const needsTextDecrypt =
     !isDeleted && !message.plaintextPreview && isE2EECiphertext(message.content)
@@ -33,7 +31,6 @@ export function useMessageDecryption(message: ChatMessage): DecryptedMessageStat
   const [decryptedReply, setDecryptedReply] = useState<{
     cipher: string
     text: string
-    failed: boolean
   } | null>(null)
 
   const encryptedImageUrl =
@@ -46,7 +43,6 @@ export function useMessageDecryption(message: ChatMessage): DecryptedMessageStat
   const [decryptedImage, setDecryptedImage] = useState<{
     sourceUrl: string
     blobUrl: string | null
-    done: boolean
   } | null>(null)
 
   const decryptedTextCipherRef = useRef<string | null>(null)
@@ -150,13 +146,12 @@ export function useMessageDecryption(message: ChatMessage): DecryptedMessageStat
           setDecryptedReply({
             cipher: replyCipher,
             text: plain ?? '🔒 Pesan terenkripsi',
-            failed: plain === null,
           })
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setDecryptedReply({ cipher: replyCipher, text: '🔒 Pesan terenkripsi', failed: true })
+          setDecryptedReply({ cipher: replyCipher, text: '🔒 Pesan terenkripsi' })
         }
       })
     return () => {
@@ -190,14 +185,14 @@ export function useMessageDecryption(message: ChatMessage): DecryptedMessageStat
             URL.revokeObjectURL(resolvedImageRef.current.blobUrl)
           }
           resolvedImageRef.current = { url: encryptedImageUrl, blobUrl }
-          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl, done: true })
+          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl })
         } else {
-          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl: null, done: true })
+          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl: null })
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl: null, done: true })
+          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl: null })
         }
       })
 

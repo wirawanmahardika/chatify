@@ -8,14 +8,15 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useState } from 'react'
 import { useAuthSession } from '../../../app/authQuery'
-import { type E2EEState, e2eeEngine } from '../../../lib/crypto/e2ee'
+import { e2eeEngine } from '../../../lib/crypto/e2ee'
 import {
   downloadRecoveryKitFile,
   generateRecoveryKey,
 } from '../../../lib/crypto/recoveryKey'
 import type { AuthSessionResponse } from '../../../lib/types'
+import { useE2EEStatus } from '../../../shared/hooks/useRealtimeStatus'
 import { useUiStore } from '../../../shared/stores/uiStore'
 import {
   clearJustRegisteredFlag,
@@ -36,7 +37,7 @@ export function E2EEBackupPrompt({ userId, hasE2eeBackup }: E2EEBackupPromptProp
   const { data: session } = useAuthSession()
   const pushToast = useUiStore((s) => s.pushToast)
 
-  const [status, setStatus] = useState<E2EEState>(e2eeEngine.getStatus())
+  const status = useE2EEStatus()
   const [dismissed, setDismissed] = useState(() => isBackupPromptDismissed(userId))
   const [expanded, setExpanded] = useState(() => consumeJustRegisteredFlag())
   const [mode, setMode] = useState<BackupMode>('recovery-key')
@@ -48,10 +49,6 @@ export function E2EEBackupPrompt({ userId, hasE2eeBackup }: E2EEBackupPromptProp
   const [passphrase, setPassphrase] = useState('')
   const [confirmPassphrase, setConfirmPassphrase] = useState('')
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    return e2eeEngine.subscribeStatus(setStatus)
-  }, [])
 
   if (hasE2eeBackup || dismissed || status !== 'ready') {
     return null

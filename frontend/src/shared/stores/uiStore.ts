@@ -9,7 +9,6 @@ export interface ToastItem {
 export interface TypingUser {
   userId: string
   name: string
-  expiresAt: number
 }
 
 interface UiState {
@@ -23,9 +22,11 @@ interface UiState {
   dismissToast: (id: string) => void
   setDraft: (roomId: string, value: string) => void
   setTyping: (roomId: string, userId: string, name: string, isTyping: boolean) => void
-  pruneExpiredTyping: () => void
   clearSessionState: () => void
 }
+
+const TYPING_TTL_MS = 5000
+const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
 function getInitialTheme(): 'light' | 'dark' {
   if (typeof window === 'undefined') return 'light'
@@ -34,7 +35,7 @@ function getInitialTheme(): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-export function applyDocumentTheme(theme: 'light' | 'dark') {
+function applyDocumentTheme(theme: 'light' | 'dark') {
   if (typeof document !== 'undefined') {
     document.documentElement.setAttribute('data-theme', theme)
   }
@@ -43,8 +44,39 @@ export function applyDocumentTheme(theme: 'light' | 'dark') {
   }
 }
 
+function clearTypingTimer(key: string) {
+  const timer = typingTimers.get(key)
+  if (timer) {
+    clearTimeout(timer)
+    typingTimers.delete(key)
+  }
+}
+
+function removeTypingEntry(
+  typingByRoom: Record<string, Record<string, TypingUser>>,
+  roomId: string,
+  userId: string,
+): Record<string, Record<string, TypingUser>> {
+  const room = typingByRoom[roomId]
+  if (!room || !(userId in room)) return typingByRoom
+
+  const nextRoom = { ...room }
+  delete nextRoom[userId]
+
+  const nextByRoom = { ...typingByRoom }
+  if (Object.keys(nextRoom).length === 0) {
+    delete nextByRoom[roomId]
+  } else {
+    nextByRoom[roomId] = nextRoom
+  }
+  return nextByRoom
+}
+
+const initialTheme = getInitialTheme()
+applyDocumentTheme(initialTheme)
+
 export const useUiStore = create<UiState>((set, get) => ({
-  theme: getInitialTheme(),
+  theme: initialTheme,
   toasts: [],
   drafts: {},
   typingByRoom: {},
@@ -85,40 +117,42 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setTyping: (roomId, userId, name, isTyping) => {
-    set((state) => {
-      const currentRoom = { ...(state.typingByRoom[roomId] ?? {}) }
-      if (isTyping) {
-        currentRoom[userId] = { userId, name, expiresAt: Date.now() + 5000 }
-      } else {
-        delete currentRoom[userId]
-      }
-      return {
-        typingByRoom: { ...state.typingByRoom, [roomId]: currentRoom },
-      }
-    })
-  },
+    const timerKey = `${roomId}:${userId}`
+    clearTypingTimer(timerKey)
 
-  pruneExpiredTyping: () => {
-    const now = Date.now()
+    if (isTyping) {
+      set((state) => ({
+        typingByRoom: {
+          ...state.typingByRoom,
+          [roomId]: {
+            ...(state.typingByRoom[roomId] ?? {}),
+            [userId]: { userId, name },
+          },
+        },
+      }))
+
+      const timer = setTimeout(() => {
+        typingTimers.delete(timerKey)
+        set((state) => {
+          const next = removeTypingEntry(state.typingByRoom, roomId, userId)
+          return next === state.typingByRoom ? state : { typingByRoom: next }
+        })
+      }, TYPING_TTL_MS)
+      typingTimers.set(timerKey, timer)
+      return
+    }
+
     set((state) => {
-      let changed = false
-      const next: Record<string, Record<string, TypingUser>> = {}
-      for (const [roomId, users] of Object.entries(state.typingByRoom)) {
-        const filtered: Record<string, TypingUser> = {}
-        for (const [uid, info] of Object.entries(users)) {
-          if (info.expiresAt > now) {
-            filtered[uid] = info
-          } else {
-            changed = true
-          }
-        }
-        next[roomId] = filtered
-      }
-      return changed ? { typingByRoom: next } : state
+      const next = removeTypingEntry(state.typingByRoom, roomId, userId)
+      return next === state.typingByRoom ? state : { typingByRoom: next }
     })
   },
 
   clearSessionState: () => {
+    for (const timer of typingTimers.values()) {
+      clearTimeout(timer)
+    }
+    typingTimers.clear()
     set({ drafts: {}, typingByRoom: {} })
   },
 }))

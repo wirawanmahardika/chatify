@@ -1,20 +1,17 @@
 import { KeyRound, RefreshCw, ShieldAlert, Upload } from 'lucide-react'
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
-import { e2eeEngine, type E2EEState } from '../../../lib/crypto/e2ee'
+import { type ChangeEvent, type FormEvent, useRef, useState } from 'react'
+import { e2eeEngine } from '../../../lib/crypto/e2ee'
 import { parseRecoveryKitText } from '../../../lib/crypto/recoveryKey'
+import { useE2EEStatus } from '../../../shared/hooks/useRealtimeStatus'
 import { useUiStore } from '../../../shared/stores/uiStore'
 
 export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) {
-  const [status, setStatus] = useState<E2EEState>(e2eeEngine.getStatus())
+  const status = useE2EEStatus()
   const [passphrase, setPassphrase] = useState('')
   const [loading, setLoading] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pushToast = useUiStore((s) => s.pushToast)
-
-  useEffect(() => {
-    return e2eeEngine.subscribeStatus(setStatus)
-  }, [])
 
   if (status !== 'needs_restore' && status !== 'needs_device_choice') {
     return null

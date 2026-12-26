@@ -25,19 +25,29 @@ export class ApiError extends Error {
   }
 }
 
-async function parseErrorResponse(res: Response): Promise<ApiError> {
-  try {
-    const data = (await res.json()) as {
-      error?: string
+const DEFAULT_API_ERROR_MESSAGE = 'Terjadi kesalahan pada server, silakan coba lagi'
+
+function parseErrorPayload(
+  raw: unknown,
+  status: number,
+  fallbackMessage = DEFAULT_API_ERROR_MESSAGE,
+): ApiError {
+  if (raw && typeof raw === 'object') {
+    const data = raw as {
+      error?: unknown
       fieldErrors?: Record<string, string[]>
     }
-    return new ApiError(
-      data.error || 'Terjadi kesalahan pada server, silakan coba lagi',
-      res.status,
-      data.fieldErrors,
-    )
+    const message = typeof data.error === 'string' && data.error.trim() ? data.error : fallbackMessage
+    return new ApiError(message, status, data.fieldErrors)
+  }
+  return new ApiError(fallbackMessage, status)
+}
+
+async function parseErrorResponse(res: Response): Promise<ApiError> {
+  try {
+    return parseErrorPayload(await res.json(), res.status)
   } catch {
-    return new ApiError('Terjadi kesalahan pada server, silakan coba lagi', res.status)
+    return new ApiError(DEFAULT_API_ERROR_MESSAGE, res.status)
   }
 }
 
@@ -90,8 +100,7 @@ export function apiUploadWithProgress<T>(
         }
       } else {
         try {
-          const parsed = JSON.parse(xhr.responseText) as { error?: string }
-          reject(new ApiError(parsed.error || 'Gagal mengunggah berkas', xhr.status))
+          reject(parseErrorPayload(JSON.parse(xhr.responseText), xhr.status, 'Gagal mengunggah berkas'))
         } catch {
           reject(new ApiError('Gagal mengunggah berkas', xhr.status))
         }

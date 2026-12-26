@@ -9,28 +9,17 @@ import {
 } from '../lib/db'
 import type { ChatMessage, RoomDetail, RoomSummary, WsServerEvent } from '../lib/types'
 import { wsClient } from '../lib/ws'
-import { applyDocumentTheme, useUiStore } from '../shared/stores/uiStore'
+import { useUiStore } from '../shared/stores/uiStore'
 import { queryClient, useAuthSession } from './authQuery'
 
 function RealtimeBridge() {
   const { data: session } = useAuthSession()
-  const theme = useUiStore((s) => s.theme)
   const setTyping = useUiStore((s) => s.setTyping)
-  const pruneExpiredTyping = useUiStore((s) => s.pruneExpiredTyping)
   const pushToast = useUiStore((s) => s.pushToast)
   const clearSessionState = useUiStore((s) => s.clearSessionState)
 
   const currentUserId = session?.user?.id ?? null
   const wsToken = session?.wsToken ?? null
-
-  useEffect(() => {
-    applyDocumentTheme(theme)
-  }, [theme])
-
-  useEffect(() => {
-    const interval = setInterval(() => pruneExpiredTyping(), 2000)
-    return () => clearInterval(interval)
-  }, [pruneExpiredTyping])
 
   useEffect(() => {
     if (!currentUserId || !wsToken) {
