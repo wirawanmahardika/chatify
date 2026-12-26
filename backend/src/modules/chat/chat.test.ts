@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
 import { buildCspHeader, createApp } from '../../app';
 import { envSchema } from '../../config';
 import {
@@ -22,7 +23,7 @@ import {
     sendMessageSchema,
     wsIncomingMessageSchema,
 } from './model';
-import { onlineUsers, states } from './presence';
+import { broadcastRoomEvent, disconnectSessionSockets, onlineUsers, states } from './presence';
 import { ChatServiceError, chatService } from './service';
 import { isAllowedWsOrigin } from './wsSecurity';
 
@@ -172,6 +173,113 @@ describe('Chat Module', () => {
             expect(removeRes.status).toBe(200);
             expect(memberSubscribed.has(roomId)).toBe(false);
             expect(memberEvents.some((e) => e.includes('"type":"room:removed"'))).toBe(true);
+        });
+
+        it('mencegah duplikasi direct room pada permintaan simultan dan mengosongkan opponent untuk room grup', async () => {
+            const userA = await authService.register({
+                email: 'racea@example.com',
+                username: 'race_a',
+                password: 'password123',
+            });
+            const userB = await authService.register({
+                email: 'raceb@example.com',
+                username: 'race_b',
+                password: 'password123',
+            });
+
+            const [res1, res2] = await Promise.all([
+                chatService.getOrCreateDirectRoom(userA.id, userB.id),
+                chatService.getOrCreateDirectRoom(userB.id, userA.id),
+            ]);
+
+            expect(res1.roomId).toBe(res2.roomId);
+            expect([res1.created, res2.created].sort()).toEqual([false, true]);
+            const allRooms = await db.select().from(roomsTable);
+            expect(allRooms).toHaveLength(1);
+
+            const { roomId: groupId } = await chatService.createGroupRoom(userA.id, 'Grup Inti', [
+                userB.id,
+            ]);
+            const groupDetail = await chatService.getRoomAndOpponent(
+                groupId,
+                userA.id,
+                new Set([userB.id])
+            );
+            expect(groupDetail?.type).toBe('group');
+            expect(groupDetail?.opponentId).toBeNull();
+            expect(groupDetail?.opponentName).toBeNull();
+            expect(groupDetail?.opponentDisplayName).toBeNull();
+            expect(groupDetail?.opponentAvatarUrl).toBeNull();
+            expect(groupDetail?.isOpponentOnline).toBe(false);
+        });
+
+        it('broadcastRoomEvent memakai indeks room dan disconnectSessionSockets menyiarkan status offline', async () => {
+            const alice = await authService.register({
+                email: 'presa@example.com',
+                username: 'pres_a',
+                password: 'password123',
+            });
+            const bob = await authService.register({
+                email: 'presb@example.com',
+                username: 'pres_b',
+                password: 'password123',
+            });
+            const outsider = await authService.register({
+                email: 'presc@example.com',
+                username: 'pres_c',
+                password: 'password123',
+            });
+
+            const aliceEvents: string[] = [];
+            const bobEvents: string[] = [];
+            const outsiderEvents: string[] = [];
+
+            states.set('ws-alice', {
+                ws: { send: (d) => aliceEvents.push(d) },
+                user: alice,
+                sessionId: 'sess-alice',
+                subscribedRooms: new Set(['room-shared']),
+            });
+            onlineUsers.set(alice.id, new Set(['ws-alice']));
+
+            states.set('ws-bob', {
+                ws: { send: (d) => bobEvents.push(d) },
+                user: bob,
+                sessionId: 'sess-bob',
+                subscribedRooms: new Set(['room-shared']),
+            });
+            onlineUsers.set(bob.id, new Set(['ws-bob']));
+
+            states.set('ws-outsider', {
+                ws: { send: (d) => outsiderEvents.push(d) },
+                user: outsider,
+                sessionId: 'sess-outsider',
+                subscribedRooms: new Set(['room-other']),
+            });
+            onlineUsers.set(outsider.id, new Set(['ws-outsider']));
+
+            broadcastRoomEvent('room-shared', {
+                type: 'typing:update',
+                roomId: 'room-shared',
+                userId: alice.id,
+                username: alice.username,
+                displayName: null,
+                isTyping: true,
+            });
+            expect(bobEvents.some((e) => e.includes('"type":"typing:update"'))).toBe(true);
+            expect(outsiderEvents).toHaveLength(0);
+
+            disconnectSessionSockets('sess-alice', 'Sesi dicabut');
+            expect(onlineUsers.has(alice.id)).toBe(false);
+            expect(
+                bobEvents.some(
+                    (e) =>
+                        e.includes('"type":"presence:update"') &&
+                        e.includes(`"userId":"${alice.id}"`) &&
+                        e.includes('"isOnline":false')
+                )
+            ).toBe(true);
+            expect(outsiderEvents).toHaveLength(0);
         });
     });
 
@@ -509,6 +617,76 @@ describe('Chat Module', () => {
             );
             expect(overwriteRes.status).toBe(200);
             expect((await overwriteRes.json()).count).toBe(0);
+
+            // Simulasikan race condition di grup 3 orang: Alice sudah membuat v1 untuk Alice & Bob,
+            // lalu Bob (kalah race) mencoba mengirim batch v1 baru termasuk dirinya & Charlie.
+            // Server harus menandai conflict=true dan tidak memasukkan kunci split-brain untuk Charlie.
+            const charlie = await authService.register({
+                email: 'e2echarlie@example.com',
+                username: 'e2e_charlie',
+                password: 'password123',
+            });
+            const { roomId: groupRoomId } = await chatService.createGroupRoom(
+                alice.id,
+                'Grup E2EE',
+                [bob.id, charlie.id]
+            );
+            const aliceGroupDist = await app.handle(
+                new Request(`http://localhost/api/e2ee/rooms/${groupRoomId}/keys`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieAlice, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        keys: [
+                            {
+                                userId: alice.id,
+                                encryptedKey: 'ivA:keyV1ForAlice',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 1,
+                            },
+                            {
+                                userId: bob.id,
+                                encryptedKey: 'ivB:keyV1ForBob',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 1,
+                            },
+                        ],
+                    }),
+                })
+            );
+            expect(aliceGroupDist.status).toBe(200);
+            expect(await aliceGroupDist.json()).toEqual({ ok: true, count: 2, conflict: false });
+
+            const bobCompetingDist = await app.handle(
+                new Request(`http://localhost/api/e2ee/rooms/${groupRoomId}/keys`, {
+                    method: 'POST',
+                    headers: { Cookie: cookieBob, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        keys: [
+                            {
+                                userId: bob.id,
+                                encryptedKey: 'ivCompete:wrongKeyV1ForBob',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 1,
+                            },
+                            {
+                                userId: charlie.id,
+                                encryptedKey: 'ivCompete:wrongKeyV1ForCharlie',
+                                senderPublicKey: dummyPub,
+                                keyVersion: 1,
+                            },
+                        ],
+                    }),
+                })
+            );
+            expect(bobCompetingDist.status).toBe(200);
+            expect(await bobCompetingDist.json()).toEqual({ ok: true, count: 0, conflict: true });
+
+            const groupKeysInDb = await db
+                .select()
+                .from(roomKeysTable)
+                .where(eq(roomKeysTable.roomId, groupRoomId));
+            expect(groupKeysInDb).toHaveLength(2);
+            expect(groupKeysInDb.some((k) => k.userId === charlie.id)).toBe(false);
 
             const aliceBundle = await (
                 await app.handle(

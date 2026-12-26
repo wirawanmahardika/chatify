@@ -141,6 +141,37 @@ describe('Contacts Module', () => {
         expect(await contactService.isBlockedBetween(userA.id, userB.id)).toBe(false);
     });
 
+    it('mencegah duplikasi relasi pertemanan dan blokir pada permintaan simultan dua arah', async () => {
+        const userA = await authService.register({
+            email: 'synca@example.com',
+            username: 'sync_a',
+            password: 'password123',
+        });
+        const userB = await authService.register({
+            email: 'syncb@example.com',
+            username: 'sync_b',
+            password: 'password123',
+        });
+
+        const addResults = await Promise.allSettled([
+            contactService.addFriendship(userA.id, userB.id),
+            contactService.addFriendship(userB.id, userA.id),
+        ]);
+        const fulfilled = addResults.filter((r) => r.status === 'fulfilled');
+        const rejected = addResults.filter((r) => r.status === 'rejected');
+        expect(fulfilled).toHaveLength(1);
+        expect(rejected).toHaveLength(1);
+        expect(await db.select().from(friendshipsTable)).toHaveLength(1);
+
+        await Promise.all([
+            contactService.blockUser(userA.id, userB.id),
+            contactService.blockUser(userB.id, userA.id),
+        ]);
+        const rowsAfterBlock = await db.select().from(friendshipsTable);
+        expect(rowsAfterBlock).toHaveLength(1);
+        expect(rowsAfterBlock[0].status).toBe('blocked');
+    });
+
     it('Endpoint JSON /api/contacts/* bekerja end-to-end', async () => {
         const userA = await authService.register({
             email: 'taro@example.com',

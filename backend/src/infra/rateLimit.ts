@@ -193,3 +193,13 @@ export const wsMessageRateLimiter = new RateLimiter({
     windowMs: 10 * 1000,
     max: 25,
 });
+
+export const wsTypingRateLimiter = new RateLimiter({
+    windowMs: 10 * 1000,
+    max: 30,
+});
+
+export const wsReadRateLimiter = new RateLimiter({
+    windowMs: 10 * 1000,
+    max: 30,
+});

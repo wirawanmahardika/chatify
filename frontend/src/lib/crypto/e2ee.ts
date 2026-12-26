@@ -29,20 +29,33 @@ interface IdentityHandle {
 }
 
 type StatusListener = (state: E2EEState) => void
+type GenerationListener = () => void
 
 let currentStatus: E2EEState = 'idle'
+let keyGeneration = 0
 let identityCache: IdentityHandle | null = null
 let identityInflight: Promise<IdentityHandle | null> | null = null
 const roomKeyCache = new Map<string, CryptoKey>()
 const roomCurrentVersionCache = new Map<string, number>()
 const roomKeyInflight = new Map<string, Promise<{ key: CryptoKey; version: number } | null>>()
 const statusListeners = new Set<StatusListener>()
+const generationListeners = new Set<GenerationListener>()
+
+function bumpKeyGeneration() {
+  keyGeneration += 1
+  for (const listener of generationListeners) {
+    listener()
+  }
+}
 
 function setStatus(next: E2EEState) {
   if (currentStatus === next) return
   currentStatus = next
   for (const listener of statusListeners) {
     listener(next)
+  }
+  if (next === 'ready') {
+    bumpKeyGeneration()
   }
 }
 
@@ -162,6 +175,17 @@ export const e2eeEngine = {
     }
   },
 
+  getKeyGeneration(): number {
+    return keyGeneration
+  },
+
+  subscribeKeyGeneration(listener: GenerationListener): () => void {
+    generationListeners.add(listener)
+    return () => {
+      generationListeners.delete(listener)
+    }
+  },
+
   clearMemoryCache(): void {
     identityCache = null
     identityInflight = null
@@ -178,6 +202,7 @@ export const e2eeEngine = {
         roomKeyCache.delete(key)
       }
     }
+    bumpKeyGeneration()
   },
 
   async ensureIdentityKey(): Promise<IdentityHandle | null> {
@@ -450,7 +475,6 @@ export const e2eeEngine = {
           'encrypt',
           'decrypt',
         ])
-        roomKeyCache.set(currentCacheKey, currentKey)
       }
 
       const missingMembers = bundle.members.filter(
@@ -481,8 +505,38 @@ export const e2eeEngine = {
         }
 
         if (keysPayload.length > 0) {
-          await e2eeApi.distributeRoomKeys(roomId, keysPayload)
+          const distResult = await e2eeApi.distributeRoomKeys(roomId, keysPayload)
+          if (createdFreshKey && (distResult.conflict || distResult.count === 0)) {
+            // Anggota lain lebih dulu membuat kunci untuk versi ini: ambil ulang kunci pemenang
+            const refreshedBundle = await e2eeApi.getRoomBundle(roomId)
+            const refreshedVersion = Number(refreshedBundle.currentKeyVersion) || currentVersion
+            roomCurrentVersionCache.set(roomId, refreshedVersion)
+            const winningEntry =
+              refreshedBundle.myRoomKeys.find(
+                (k) => (Number(k.keyVersion) || 1) === refreshedVersion,
+              ) ?? refreshedBundle.myRoomKey
+
+            if (!winningEntry) {
+              return null
+            }
+
+            try {
+              const unwrappedWinner = await unwrapRoomKey(
+                winningEntry.encryptedKey,
+                identity.privateKey,
+                winningEntry.senderPublicKey,
+              )
+              roomKeyCache.set(`${roomId}:${refreshedVersion}`, unwrappedWinner)
+              return { key: unwrappedWinner, version: refreshedVersion }
+            } catch {
+              return null
+            }
+          }
         }
+      }
+
+      if (createdFreshKey) {
+        roomKeyCache.set(currentCacheKey, currentKey)
       }
 
       return { key: currentKey, version: currentVersion }

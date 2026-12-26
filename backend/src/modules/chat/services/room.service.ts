@@ -64,32 +64,34 @@ export class RoomService {
             throw new ChatServiceError('Tidak dapat memulai obrolan karena pengguna diblokir', 403);
         }
 
-        const userARooms = await db
-            .select({ roomId: roomMembersTable.roomId })
-            .from(roomMembersTable)
-            .innerJoin(roomsTable, eq(roomMembersTable.roomId, roomsTable.id))
-            .where(and(eq(roomMembersTable.userId, userAId), eq(roomsTable.type, 'direct')));
-
-        const roomIds = userARooms.map((r) => r.roomId);
-        if (roomIds.length > 0) {
-            const sharedRooms = await db
+        const newRoomId = crypto.randomUUID();
+        return db.transaction((tx) => {
+            const userARooms = tx
                 .select({ roomId: roomMembersTable.roomId })
                 .from(roomMembersTable)
-                .where(
-                    and(
-                        inArray(roomMembersTable.roomId, roomIds),
-                        eq(roomMembersTable.userId, userBId)
+                .innerJoin(roomsTable, eq(roomMembersTable.roomId, roomsTable.id))
+                .where(and(eq(roomMembersTable.userId, userAId), eq(roomsTable.type, 'direct')))
+                .all();
+
+            const roomIds = userARooms.map((r) => r.roomId);
+            if (roomIds.length > 0) {
+                const sharedRooms = tx
+                    .select({ roomId: roomMembersTable.roomId })
+                    .from(roomMembersTable)
+                    .where(
+                        and(
+                            inArray(roomMembersTable.roomId, roomIds),
+                            eq(roomMembersTable.userId, userBId)
+                        )
                     )
-                )
-                .limit(1);
+                    .limit(1)
+                    .all();
 
-            if (sharedRooms.length > 0) {
-                return { roomId: sharedRooms[0].roomId, created: false };
+                if (sharedRooms.length > 0) {
+                    return { roomId: sharedRooms[0].roomId, created: false };
+                }
             }
-        }
 
-        const newRoomId = crypto.randomUUID();
-        db.transaction((tx) => {
             tx.insert(roomsTable)
                 .values({
                     id: newRoomId,
@@ -104,9 +106,9 @@ export class RoomService {
                     { roomId: newRoomId, userId: userBId, role: 'member' },
                 ])
                 .run();
-        });
 
-        return { roomId: newRoomId, created: true };
+            return { roomId: newRoomId, created: true };
+        });
     }
 
     async createGroupRoom(
@@ -524,7 +526,8 @@ export class RoomService {
             .innerJoin(usersTable, eq(roomMembersTable.userId, usersTable.id))
             .where(eq(roomMembersTable.roomId, roomId));
 
-        const opponent = members.find((m) => m.userId !== userId);
+        const opponent =
+            room.type === 'direct' ? members.find((m) => m.userId !== userId) : undefined;
         const self = members.find((m) => m.userId === userId);
         if (!self) return null;
 

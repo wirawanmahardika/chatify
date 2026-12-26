@@ -11,7 +11,15 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { type ChangeEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type ChangeEvent,
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { ApiError, messagesApi, roomsApi } from '../../../lib/api'
 import { E2EEError, e2eeEngine } from '../../../lib/crypto/e2ee'
 import {
@@ -90,12 +98,14 @@ export function ChatPanel({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [sending, setSending] = useState(false)
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastTypingSentRef = useRef<boolean>(false)
-  const prevMsgCountRef = useRef<number>(0)
+  const prevLastMsgKeyRef = useRef<string | null>(null)
+  const preserveScrollRef = useRef<{ prevHeight: number; prevTop: number } | null>(null)
 
   const roomQuery = useQuery({
     queryKey: ['room', roomId],
@@ -120,7 +130,17 @@ export function ChatPanel({
     return pages.flatMap((p) => p.messages)
   }, [messagesQuery.data])
 
-  // Tandai sudah dibaca saat membuka room atau menerima pesan baru di room aktif
+  const lastMessage = allMessages.length > 0 ? allMessages[allMessages.length - 1] : null
+  const lastMsgKey = lastMessage ? (lastMessage.clientTempId || String(lastMessage.id)) : null
+  const latestIncomingMsgId = useMemo(() => {
+    for (let i = allMessages.length - 1; i >= 0; i--) {
+      const m = allMessages[i]
+      if (m.id > 0 && m.userId !== currentUserId) return m.id
+    }
+    return null
+  }, [allMessages, currentUserId])
+
+  // Tandai sudah dibaca saat membuka room atau saat pesan masuk baru tiba di room aktif
   useEffect(() => {
     if (!roomId) return
     const sentViaWs = wsClient.send({ type: 'room:read', roomId })
@@ -133,17 +153,38 @@ export function ChatPanel({
         rooms: old.rooms.map((r) => (r.id === roomId ? { ...r, unreadCount: 0 } : r)),
       }
     })
-  }, [roomId, allMessages.length, queryClient])
+  }, [roomId, latestIncomingMsgId, queryClient])
 
-  // Auto-scroll ke bawah saat pindah room atau ada pesan baru di bagian bawah
+  // Pertahankan posisi scroll saat pesan lama selesai dimuat di bagian atas
+  useLayoutEffect(() => {
+    const saved = preserveScrollRef.current
+    const container = scrollContainerRef.current
+    if (!saved || !container) return
+    const delta = container.scrollHeight - saved.prevHeight
+    container.scrollTop = saved.prevTop + Math.max(0, delta)
+    preserveScrollRef.current = null
+  }, [allMessages.length])
+
+  // Auto-scroll ke bawah hanya saat membuka room atau ada pesan baru di bagian bawah
   useEffect(() => {
-    if (allMessages.length > prevMsgCountRef.current) {
+    if (lastMsgKey && lastMsgKey !== prevLastMsgKeyRef.current) {
       bottomRef.current?.scrollIntoView({
-        behavior: prevMsgCountRef.current === 0 ? 'auto' : 'smooth',
+        behavior: prevLastMsgKeyRef.current === null ? 'auto' : 'smooth',
       })
     }
-    prevMsgCountRef.current = allMessages.length
-  }, [allMessages.length, roomId])
+    prevLastMsgKeyRef.current = lastMsgKey
+  }, [lastMsgKey, roomId])
+
+  const handleLoadOlder = () => {
+    const container = scrollContainerRef.current
+    if (container) {
+      preserveScrollRef.current = {
+        prevHeight: container.scrollHeight,
+        prevTop: container.scrollTop,
+      }
+    }
+    void messagesQuery.fetchNextPage()
+  }
 
   // Pencarian pesan terenkripsi secara lokal di Dexie IndexedDB
   useEffect(() => {
@@ -507,13 +548,16 @@ export function ChatPanel({
       )}
 
       {/* Daftar Pesan */}
-      <div className="chat-canvas-pattern flex-1 overflow-y-auto px-3 py-5 sm:px-6">
+      <div
+        ref={scrollContainerRef}
+        className="chat-canvas-pattern flex-1 overflow-y-auto px-3 py-5 sm:px-6"
+      >
         {messagesQuery.hasNextPage && (
           <div className="mb-5 flex justify-center">
             <button
               type="button"
               disabled={messagesQuery.isFetchingNextPage}
-              onClick={() => void messagesQuery.fetchNextPage()}
+              onClick={handleLoadOlder}
               className="rounded-full border border-base-300/80 bg-base-100/90 px-4 py-1.5 text-xs font-semibold text-base-content/75 shadow-xs backdrop-blur-xs transition hover:border-primary/40 hover:text-primary"
             >
               {messagesQuery.isFetchingNextPage ? 'Memuat pesan...' : 'Muat pesan lebih lama'}

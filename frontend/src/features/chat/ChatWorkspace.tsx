@@ -8,7 +8,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router'
 import { useAuthSession } from '../../app/authQuery'
 import { roomsApi } from '../../lib/api'
@@ -41,14 +41,21 @@ function RoomListItem({
       : null
 
   const [decrypted, setDecrypted] = useState<{ cipher: string; text: string } | null>(null)
+  const decryptedCipherRef = useRef<string | null>(null)
+  const keyGen = useSyncExternalStore(
+    e2eeEngine.subscribeKeyGeneration,
+    e2eeEngine.getKeyGeneration,
+  )
 
   useEffect(() => {
     if (!cipherToDecrypt) return
+    if (decryptedCipherRef.current === cipherToDecrypt) return
     let cancelled = false
     void e2eeEngine
       .decryptForRoom(room.id, cipherToDecrypt)
       .then((plain) => {
         if (!cancelled && plain !== null) {
+          decryptedCipherRef.current = cipherToDecrypt
           setDecrypted({ cipher: cipherToDecrypt, text: plain })
         }
       })
@@ -56,7 +63,7 @@ function RoomListItem({
     return () => {
       cancelled = true
     }
-  }, [room.id, cipherToDecrypt])
+  }, [room.id, cipherToDecrypt, keyGen])
 
   let preview = 'Belum ada pesan'
   if (last) {

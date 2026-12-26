@@ -50,6 +50,7 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
   const [backupConfirm, setBackupConfirm] = useState('')
   const [restorePass, setRestorePass] = useState('')
   const [e2eeBusy, setE2eeBusy] = useState(false)
+  const [confirmResetE2EE, setConfirmResetE2EE] = useState(false)
 
   const [deletePassword, setDeletePassword] = useState('')
 
@@ -197,6 +198,7 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
     setE2eeBusy(true)
     try {
       await e2eeEngine.resetIdentityKey()
+      setConfirmResetE2EE(false)
       void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
       pushToast('warning', 'Kunci E2EE telah direset. Pesan baru akan terenkripsi dengan kunci baru.')
     } catch (err) {
@@ -456,22 +458,53 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
                 className="input input-bordered input-sm h-10 w-full rounded-xl bg-base-100"
                 required
               />
-              <div className="mt-auto flex flex-wrap gap-2 pt-2">
-                <button
-                  type="submit"
-                  disabled={e2eeBusy}
-                  className="btn btn-outline btn-sm rounded-xl"
-                >
-                  Pulihkan Kunci
-                </button>
-                <button
-                  type="button"
-                  disabled={e2eeBusy}
-                  onClick={handleResetE2EE}
-                  className="btn btn-ghost btn-sm rounded-xl text-error hover:bg-error/10"
-                >
-                  Reset Kunci Baru
-                </button>
+              <div className="mt-auto flex flex-col gap-2 pt-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="submit"
+                    disabled={e2eeBusy}
+                    className="btn btn-outline btn-sm rounded-xl"
+                  >
+                    Pulihkan Kunci
+                  </button>
+                  {!confirmResetE2EE && (
+                    <button
+                      type="button"
+                      disabled={e2eeBusy}
+                      onClick={() => setConfirmResetE2EE(true)}
+                      className="btn btn-ghost btn-sm rounded-xl text-error hover:bg-error/10"
+                    >
+                      Reset Kunci Baru
+                    </button>
+                  )}
+                </div>
+
+                {confirmResetE2EE && (
+                  <div className="rounded-xl border border-error/30 bg-error/10 p-3 text-xs">
+                    <p className="font-semibold text-error">
+                      Yakin mereset kunci E2EE? Riwayat pesan lama yang terenkripsi tidak akan bisa
+                      dibaca lagi tanpa cadangan kunci lama.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={e2eeBusy}
+                        onClick={handleResetE2EE}
+                        className="btn btn-error btn-xs rounded-lg"
+                      >
+                        Ya, Reset Kunci
+                      </button>
+                      <button
+                        type="button"
+                        disabled={e2eeBusy}
+                        onClick={() => setConfirmResetE2EE(false)}
+                        className="btn btn-ghost btn-xs rounded-lg"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </form>
           </div>

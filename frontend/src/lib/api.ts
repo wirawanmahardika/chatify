@@ -299,7 +299,7 @@ export const e2eeApi = {
       keyVersion: number
     }>,
   ) =>
-    apiFetch<{ ok: boolean; count: number }>(`/api/e2ee/rooms/${roomId}/keys`, {
+    apiFetch<{ ok: boolean; count: number; conflict?: boolean }>(`/api/e2ee/rooms/${roomId}/keys`, {
       method: 'POST',
       body: JSON.stringify({ keys }),
     }),

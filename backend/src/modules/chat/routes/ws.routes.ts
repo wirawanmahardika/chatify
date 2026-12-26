@@ -1,6 +1,10 @@
 import { Elysia } from 'elysia';
 import { logger } from '../../../infra/logger';
-import { wsMessageRateLimiter } from '../../../infra/rateLimit';
+import {
+    wsMessageRateLimiter,
+    wsReadRateLimiter,
+    wsTypingRateLimiter,
+} from '../../../infra/rateLimit';
 import { sessionPlugin, verifyWsToken } from '../../auth/session';
 import { profileService } from '../../profile/service';
 import { ChatServiceError } from '../errors';
@@ -12,6 +16,7 @@ import {
     broadcastRoomEvent,
     onlineUsers,
     states,
+    subscribeSocketToRoom,
 } from '../presence';
 import { messageService } from '../services/message.service';
 import { roomService } from '../services/room.service';
@@ -161,8 +166,7 @@ export const wsRoutes = new Elysia()
                     }
 
                     if (!clientState.subscribedRooms.has(roomId)) {
-                        ws.subscribe(roomId);
-                        clientState.subscribedRooms.add(roomId);
+                        subscribeSocketToRoom(ws.id, roomId);
                     }
 
                     try {
@@ -212,6 +216,16 @@ export const wsRoutes = new Elysia()
                     break;
                 }
                 case 'typing:update': {
+                    const typingLimit = wsTypingRateLimiter.check(user.id);
+                    if (!typingLimit.allowed) {
+                        logger.warn('Batas event typing WebSocket terlampaui', {
+                            module: 'chat',
+                            userId: user.id,
+                            roomId: payload.roomId,
+                        });
+                        return;
+                    }
+
                     const { roomId, isTyping } = payload;
                     const canSend = await messageService.canSendMessageInRoom(user.id, roomId);
                     if (!canSend) return;
@@ -227,6 +241,16 @@ export const wsRoutes = new Elysia()
                     break;
                 }
                 case 'room:read': {
+                    const readLimit = wsReadRateLimiter.check(user.id);
+                    if (!readLimit.allowed) {
+                        logger.warn('Batas event room:read WebSocket terlampaui', {
+                            module: 'chat',
+                            userId: user.id,
+                            roomId: payload.roomId,
+                        });
+                        return;
+                    }
+
                     const { roomId } = payload;
                     const isMember = await roomService.isUserInRoom(user.id, roomId);
                     if (!isMember) return;

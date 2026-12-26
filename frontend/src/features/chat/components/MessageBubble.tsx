@@ -11,7 +11,7 @@ import {
   SmilePlus,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { e2eeEngine, isE2EECiphertext } from '../../../lib/crypto/e2ee'
 import { cacheDecryptedMessage, removeDecryptedMessage } from '../../../lib/db'
 import { ALLOWED_REACTIONS, type ChatMessage, type ReactionEmoji } from '../../../lib/types'
@@ -54,6 +54,10 @@ export function MessageBubble({
   const isDeleted = Boolean(message.deletedAt)
   const [renderedAt] = useState(() => Date.now())
   const [showReactions, setShowReactions] = useState(false)
+  const keyGen = useSyncExternalStore(
+    e2eeEngine.subscribeKeyGeneration,
+    e2eeEngine.getKeyGeneration,
+  )
 
   const needsTextDecrypt =
     !isDeleted && !message.plaintextPreview && isE2EECiphertext(message.content)
@@ -67,9 +71,11 @@ export function MessageBubble({
     message.replyTo && !message.replyTo.isDeleted && isE2EECiphertext(message.replyTo.content)
       ? message.replyTo.content
       : null
-  const [decryptedReply, setDecryptedReply] = useState<{ cipher: string; text: string } | null>(
-    null,
-  )
+  const [decryptedReply, setDecryptedReply] = useState<{
+    cipher: string
+    text: string
+    failed: boolean
+  } | null>(null)
 
   const encryptedImageUrl =
     !isDeleted &&
@@ -83,6 +89,10 @@ export function MessageBubble({
     blobUrl: string | null
     done: boolean
   } | null>(null)
+
+  const decryptedTextCipherRef = useRef<string | null>(null)
+  const decryptedReplyCipherRef = useRef<string | null>(null)
+  const resolvedImageRef = useRef<{ url: string; blobUrl: string } | null>(null)
 
   // Dekripsi teks / nama file pesan + cache ke Dexie untuk pencarian lokal
   useEffect(() => {
@@ -108,6 +118,10 @@ export function MessageBubble({
       return
     }
 
+    if (decryptedTextCipherRef.current === message.content) {
+      return
+    }
+
     let cancelled = false
     const cipher = message.content
     void e2eeEngine
@@ -115,6 +129,7 @@ export function MessageBubble({
       .then((plain) => {
         if (cancelled) return
         if (plain !== null) {
+          decryptedTextCipherRef.current = cipher
           setDecryptedBody({ cipher, text: plain, failed: false })
           if (message.id > 0) {
             void cacheDecryptedMessage({
@@ -158,42 +173,65 @@ export function MessageBubble({
     message.type,
     message.createdAt,
     message.plaintextPreview,
+    keyGen,
   ])
 
   // Dekripsi cuplikan balasan jika terenkripsi
   useEffect(() => {
     if (!replyCipher) return
+    if (decryptedReplyCipherRef.current === replyCipher) return
     let cancelled = false
     void e2eeEngine
       .decryptForRoom(message.roomId, replyCipher)
       .then((plain) => {
         if (!cancelled) {
-          setDecryptedReply({ cipher: replyCipher, text: plain ?? '🔒 Pesan terenkripsi' })
+          if (plain !== null) {
+            decryptedReplyCipherRef.current = replyCipher
+          }
+          setDecryptedReply({
+            cipher: replyCipher,
+            text: plain ?? '🔒 Pesan terenkripsi',
+            failed: plain === null,
+          })
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setDecryptedReply({ cipher: replyCipher, text: '🔒 Pesan terenkripsi' })
+          setDecryptedReply({ cipher: replyCipher, text: '🔒 Pesan terenkripsi', failed: true })
         }
       })
     return () => {
       cancelled = true
     }
-  }, [message.roomId, replyCipher])
+  }, [message.roomId, replyCipher, keyGen])
 
-  // Dekripsi gambar E2EE + bersihkan ObjectURL saat unmount (anti memory leak)
+  // Bersihkan ObjectURL saat unmount atau URL lampiran berubah (anti memory leak)
+  useEffect(() => {
+    return () => {
+      if (resolvedImageRef.current) {
+        URL.revokeObjectURL(resolvedImageRef.current.blobUrl)
+        resolvedImageRef.current = null
+      }
+    }
+  }, [encryptedImageUrl])
+
+  // Dekripsi gambar E2EE (otomatis coba ulang jika kunci baru dipulihkan)
   useEffect(() => {
     if (!encryptedImageUrl) return
+    if (resolvedImageRef.current?.url === encryptedImageUrl) return
     let cancelled = false
-    let createdBlobUrl: string | null = null
 
     void e2eeEngine
       .decryptAttachmentBlob(message.roomId, encryptedImageUrl)
       .then((result) => {
         if (cancelled) return
         if (result) {
-          createdBlobUrl = URL.createObjectURL(result.blob)
-          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl: createdBlobUrl, done: true })
+          const blobUrl = URL.createObjectURL(result.blob)
+          if (resolvedImageRef.current) {
+            URL.revokeObjectURL(resolvedImageRef.current.blobUrl)
+          }
+          resolvedImageRef.current = { url: encryptedImageUrl, blobUrl }
+          setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl, done: true })
         } else {
           setDecryptedImage({ sourceUrl: encryptedImageUrl, blobUrl: null, done: true })
         }
@@ -206,11 +244,8 @@ export function MessageBubble({
 
     return () => {
       cancelled = true
-      if (createdBlobUrl) {
-        URL.revokeObjectURL(createdBlobUrl)
-      }
     }
-  }, [message.roomId, encryptedImageUrl])
+  }, [message.roomId, encryptedImageUrl, keyGen])
 
   const resolvedText = isDeleted
     ? ''

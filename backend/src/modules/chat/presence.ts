@@ -1,5 +1,6 @@
 import { socketBus } from '../../infra/socketBus';
 import type { User } from '../auth/model';
+import { profileService } from '../profile/service';
 import type { ChatMessage, WsServerEvent } from './model';
 import { messageService } from './services/message.service';
 import { computeReadUpTo, type MemberReadState } from './services/room.service';
@@ -18,7 +19,72 @@ export interface WSClientState {
     subscribedRooms: Set<string>;
 }
 
-export const states = new Map<string, WSClientState>();
+const roomSockets = new Map<string, Set<string>>();
+const userSockets = new Map<string, Set<string>>();
+const sessionSockets = new Map<string, Set<string>>();
+
+function addToIndex(index: Map<string, Set<string>>, key: string, wsId: string): void {
+    let set = index.get(key);
+    if (!set) {
+        set = new Set<string>();
+        index.set(key, set);
+    }
+    set.add(wsId);
+}
+
+function removeFromIndex(index: Map<string, Set<string>>, key: string, wsId: string): void {
+    const set = index.get(key);
+    if (!set) return;
+    set.delete(wsId);
+    if (set.size === 0) {
+        index.delete(key);
+    }
+}
+
+function indexClientState(wsId: string, state: WSClientState): void {
+    addToIndex(userSockets, state.user.id, wsId);
+    addToIndex(sessionSockets, state.sessionId, wsId);
+    for (const roomId of state.subscribedRooms) {
+        addToIndex(roomSockets, roomId, wsId);
+    }
+}
+
+function unindexClientState(wsId: string, state: WSClientState): void {
+    removeFromIndex(userSockets, state.user.id, wsId);
+    removeFromIndex(sessionSockets, state.sessionId, wsId);
+    for (const roomId of state.subscribedRooms) {
+        removeFromIndex(roomSockets, roomId, wsId);
+    }
+}
+
+class ClientStateMap extends Map<string, WSClientState> {
+    override set(wsId: string, state: WSClientState): this {
+        const prev = super.get(wsId);
+        if (prev) {
+            unindexClientState(wsId, prev);
+        }
+        super.set(wsId, state);
+        indexClientState(wsId, state);
+        return this;
+    }
+
+    override delete(wsId: string): boolean {
+        const prev = super.get(wsId);
+        if (prev) {
+            unindexClientState(wsId, prev);
+        }
+        return super.delete(wsId);
+    }
+
+    override clear(): void {
+        roomSockets.clear();
+        userSockets.clear();
+        sessionSockets.clear();
+        super.clear();
+    }
+}
+
+export const states: Map<string, WSClientState> = new ClientStateMap();
 export const onlineUsers = new Map<string, Set<string>>();
 
 function sendEvent(ws: WSClientHandle, event: WsServerEvent): void {
@@ -33,6 +99,16 @@ export function getOnlineUserIds(): Set<string> {
     return new Set(onlineUsers.keys());
 }
 
+export function subscribeSocketToRoom(wsId: string, roomId: string): void {
+    const client = states.get(wsId);
+    if (!client) return;
+    if (!client.subscribedRooms.has(roomId)) {
+        client.ws.subscribe?.(roomId);
+        client.subscribedRooms.add(roomId);
+    }
+    addToIndex(roomSockets, roomId, wsId);
+}
+
 /**
  * Daftarkan semua koneksi aktif dari `userIds` ke `roomId` baru dan beritahu klien
  * agar daftar obrolan diperbarui real-time tanpa perlu refresh.
@@ -42,14 +118,19 @@ export function subscribeUsersToRoom(
     roomId: string,
     eventType: 'room:created' | 'room:updated' = 'room:created'
 ): void {
-    const targetSet = new Set(userIds);
-    for (const client of states.values()) {
-        if (!targetSet.has(client.user.id)) continue;
-        if (!client.subscribedRooms.has(roomId)) {
-            client.ws.subscribe?.(roomId);
-            client.subscribedRooms.add(roomId);
+    for (const userId of new Set(userIds)) {
+        const wsIds = userSockets.get(userId);
+        if (!wsIds) continue;
+        for (const wsId of wsIds) {
+            const client = states.get(wsId);
+            if (!client) continue;
+            if (!client.subscribedRooms.has(roomId)) {
+                client.ws.subscribe?.(roomId);
+                client.subscribedRooms.add(roomId);
+            }
+            addToIndex(roomSockets, roomId, wsId);
+            sendEvent(client.ws, { type: eventType, roomId });
         }
-        sendEvent(client.ws, { type: eventType, roomId });
     }
 }
 
@@ -58,20 +139,28 @@ export function subscribeUsersToRoom(
  * dan kirim event `room:removed`.
  */
 export function unsubscribeUserFromRoom(userId: string, roomId: string): void {
-    for (const client of states.values()) {
-        if (client.user.id !== userId) continue;
+    const wsIds = userSockets.get(userId);
+    if (!wsIds) return;
+    for (const wsId of wsIds) {
+        const client = states.get(wsId);
+        if (!client) continue;
         if (client.subscribedRooms.has(roomId)) {
             client.ws.unsubscribe?.(roomId);
             client.subscribedRooms.delete(roomId);
         }
+        removeFromIndex(roomSockets, roomId, wsId);
         sendEvent(client.ws, { type: 'room:removed', roomId });
     }
 }
 
 export function broadcastRoomEvent(roomId: string, event: WsServerEvent): void {
+    const wsIds = roomSockets.get(roomId);
+    if (!wsIds || wsIds.size === 0) return;
+
     const payload = JSON.stringify(event);
-    for (const client of states.values()) {
-        if (!client.subscribedRooms.has(roomId)) continue;
+    for (const wsId of wsIds) {
+        const client = states.get(wsId);
+        if (!client) continue;
         try {
             client.ws.send(payload);
         } catch {
@@ -84,8 +173,12 @@ export function broadcastNewMessage(
     message: ChatMessage,
     options?: { senderId?: string; clientTempId?: string }
 ): void {
-    for (const client of states.values()) {
-        if (!client.subscribedRooms.has(message.roomId)) continue;
+    const wsIds = roomSockets.get(message.roomId);
+    if (!wsIds || wsIds.size === 0) return;
+
+    for (const wsId of wsIds) {
+        const client = states.get(wsId);
+        if (!client) continue;
         const includeTempId =
             Boolean(options?.clientTempId) &&
             options?.senderId !== undefined &&
@@ -114,8 +207,15 @@ export function broadcastPresence(
     isOnline: boolean,
     lastSeenAt: Date | null = null
 ): void {
-    const roomSet = new Set(rooms);
-    if (roomSet.size === 0) return;
+    const peerWsIds = new Set<string>();
+    for (const roomId of rooms) {
+        const wsIds = roomSockets.get(roomId);
+        if (!wsIds) continue;
+        for (const wsId of wsIds) {
+            peerWsIds.add(wsId);
+        }
+    }
+    if (peerWsIds.size === 0) return;
 
     const payload = JSON.stringify({
         type: 'presence:update',
@@ -124,21 +224,13 @@ export function broadcastPresence(
         lastSeenAt: lastSeenAt ? lastSeenAt.toISOString() : null,
     } satisfies WsServerEvent);
 
-    for (const client of states.values()) {
-        if (client.user.id === userId) continue;
-        let sharesRoom = false;
-        for (const roomId of roomSet) {
-            if (client.subscribedRooms.has(roomId)) {
-                sharesRoom = true;
-                break;
-            }
-        }
-        if (sharesRoom) {
-            try {
-                client.ws.send(payload);
-            } catch {
-                // Abaikan jika socket sudah ditutup
-            }
+    for (const wsId of peerWsIds) {
+        const client = states.get(wsId);
+        if (!client || client.user.id === userId) continue;
+        try {
+            client.ws.send(payload);
+        } catch {
+            // Abaikan jika socket sudah ditutup
         }
     }
 }
@@ -153,13 +245,17 @@ export async function broadcastReadReceipts(
     previousStates: MemberReadState[],
     newReadAt: Date
 ): Promise<void> {
+    const wsIds = roomSockets.get(roomId);
+    if (!wsIds || wsIds.size === 0) return;
+
     const nextStates = previousStates.map((s) =>
         s.userId === readerId ? { ...s, lastReadAt: newReadAt } : s
     );
 
     const viewerRanges = new Map<string, { from: Date; to: Date }>();
-    for (const client of states.values()) {
-        if (!client.subscribedRooms.has(roomId)) continue;
+    for (const wsId of wsIds) {
+        const client = states.get(wsId);
+        if (!client) continue;
         const viewerId = client.user.id;
         if (viewerId === readerId || viewerRanges.has(viewerId)) continue;
 
@@ -187,8 +283,12 @@ export async function broadcastReadReceipts(
         rangeEntries
     );
 
-    for (const client of states.values()) {
-        if (!client.subscribedRooms.has(roomId)) continue;
+    const currentWsIds = roomSockets.get(roomId);
+    if (!currentWsIds) return;
+
+    for (const wsId of currentWsIds) {
+        const client = states.get(wsId);
+        if (!client) continue;
         const range = viewerRanges.get(client.user.id);
         if (!range) continue;
 
@@ -207,8 +307,11 @@ export function disconnectSessionSockets(
     sessionId: string,
     reason = 'Sesi Anda telah diakhiri'
 ): void {
-    for (const [wsId, client] of Array.from(states.entries())) {
-        if (client.sessionId !== sessionId) continue;
+    const wsIds = sessionSockets.get(sessionId);
+    if (!wsIds) return;
+    for (const wsId of Array.from(wsIds)) {
+        const client = states.get(wsId);
+        if (!client) continue;
         sendEvent(client.ws, { type: 'session:revoked', reason });
         client.ws.close?.(4001, reason);
         cleanupDisconnectedState(wsId);
@@ -219,9 +322,12 @@ export function disconnectUserSockets(
     userId: string,
     options?: { exceptSessionId?: string | null; reason?: string }
 ): void {
+    const wsIds = userSockets.get(userId);
+    if (!wsIds) return;
     const reason = options?.reason ?? 'Sesi Anda telah dicabut';
-    for (const [wsId, client] of Array.from(states.entries())) {
-        if (client.user.id !== userId) continue;
+    for (const wsId of Array.from(wsIds)) {
+        const client = states.get(wsId);
+        if (!client) continue;
         if (options?.exceptSessionId && client.sessionId === options.exceptSessionId) continue;
         sendEvent(client.ws, { type: 'session:revoked', reason });
         client.ws.close?.(4001, reason);
@@ -232,15 +338,20 @@ export function disconnectUserSockets(
 function cleanupDisconnectedState(wsId: string): void {
     const client = states.get(wsId);
     if (!client) return;
-    for (const roomId of client.subscribedRooms) {
+    const subscribedRooms = Array.from(client.subscribedRooms);
+    const userId = client.user.id;
+    for (const roomId of subscribedRooms) {
         client.ws.unsubscribe?.(roomId);
     }
     states.delete(wsId);
-    const sockets = onlineUsers.get(client.user.id);
+    const sockets = onlineUsers.get(userId);
     if (sockets) {
         sockets.delete(wsId);
         if (sockets.size === 0) {
-            onlineUsers.delete(client.user.id);
+            onlineUsers.delete(userId);
+            const now = new Date();
+            broadcastPresence(subscribedRooms, userId, false, now);
+            void profileService.updateLastSeen(userId).catch(() => {});
         }
     }
 }

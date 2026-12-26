@@ -155,14 +155,16 @@ export class E2EEService {
 
     /**
      * Mendistribusikan kunci ruang yang sudah di-wrap untuk anggota yang belum memilikinya.
-     * Menggunakan `onConflictDoNothing` agar anggota lain tidak bisa menimpa kunci
-     * milik anggota yang sudah ada pada `keyVersion` yang sama.
+     * Menggunakan transaksi atomik + `onConflictDoNothing` sekaligus mencegah split-brain:
+     * jika versi kunci sudah diinisialisasi pihak lain saat terjadi race condition, batch
+     * pembuat baru ditolak secara bersih (`conflict: true`, `count: 0`) agar klien bisa
+     * mengambil kunci pemenang.
      */
     async distributeRoomKeys(
         roomId: string,
         actorId: string,
         dto: DistributeRoomKeysBody
-    ): Promise<number> {
+    ): Promise<{ count: number; conflict: boolean }> {
         const role = await roomService.getMemberRole(roomId, actorId);
         if (!role) {
             throw new ChatServiceError('Anda tidak memiliki akses ke ruang obrolan ini', 403);
@@ -194,30 +196,64 @@ export class E2EEService {
             throw new ChatServiceError('Tidak ada anggota ruang obrolan yang valid', 400);
         }
 
+        const entriesByVersion = new Map<number, typeof validEntries>();
+        for (const entry of validEntries) {
+            const list = entriesByVersion.get(entry.keyVersion) ?? [];
+            list.push(entry);
+            entriesByVersion.set(entry.keyVersion, list);
+        }
+
         const now = new Date();
         let insertedCount = 0;
+        let conflict = false;
+
         db.transaction((tx) => {
-            for (const entry of validEntries) {
-                const inserted = tx
-                    .insert(roomKeysTable)
-                    .values({
-                        roomId,
-                        userId: entry.userId,
-                        encryptedKey: entry.encryptedKey,
-                        senderPublicKey: entry.senderPublicKey,
-                        keyVersion: entry.keyVersion,
-                        createdAt: now,
-                    })
-                    .onConflictDoNothing({
-                        target: [
-                            roomKeysTable.roomId,
-                            roomKeysTable.userId,
-                            roomKeysTable.keyVersion,
-                        ],
-                    })
-                    .returning({ userId: roomKeysTable.userId })
+            for (const [keyVersion, versionEntries] of entriesByVersion) {
+                const existingRows = tx
+                    .select({ userId: roomKeysTable.userId })
+                    .from(roomKeysTable)
+                    .where(
+                        and(
+                            eq(roomKeysTable.roomId, roomId),
+                            eq(roomKeysTable.keyVersion, keyVersion)
+                        )
+                    )
                     .all();
-                insertedCount += inserted.length;
+
+                const existingUsers = new Set(existingRows.map((r) => r.userId));
+                const actorAlreadyHasKey = existingUsers.has(actorId);
+                const actorIncludedInBatch = versionEntries.some((e) => e.userId === actorId);
+
+                // Jika versi ini sudah diinisialisasi pihak lain sementara actor mencoba membuat
+                // kunci baru (bukan membungkus kunci kanonik untuk anggota baru), tolak seluruh batch
+                // untuk mencegah dua kunci berbeda pada keyVersion yang sama.
+                if (existingUsers.size > 0 && (!actorAlreadyHasKey || actorIncludedInBatch)) {
+                    conflict = true;
+                    continue;
+                }
+
+                for (const entry of versionEntries) {
+                    const inserted = tx
+                        .insert(roomKeysTable)
+                        .values({
+                            roomId,
+                            userId: entry.userId,
+                            encryptedKey: entry.encryptedKey,
+                            senderPublicKey: entry.senderPublicKey,
+                            keyVersion: entry.keyVersion,
+                            createdAt: now,
+                        })
+                        .onConflictDoNothing({
+                            target: [
+                                roomKeysTable.roomId,
+                                roomKeysTable.userId,
+                                roomKeysTable.keyVersion,
+                            ],
+                        })
+                        .returning({ userId: roomKeysTable.userId })
+                        .all();
+                    insertedCount += inserted.length;
+                }
             }
         });
 
@@ -226,8 +262,9 @@ export class E2EEService {
             userId: actorId,
             roomId,
             count: insertedCount,
+            conflict,
         });
-        return insertedCount;
+        return { count: insertedCount, conflict };
     }
 }
 

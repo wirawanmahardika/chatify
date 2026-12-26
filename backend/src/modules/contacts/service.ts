@@ -190,32 +190,60 @@ export class ContactService {
             throw new ContactError('Pengguna tidak ditemukan', 404);
         }
 
-        const relation = await this.getRelationBetween(senderId, receiverId);
-        if (relation) {
-            if (relation.status === 'accepted') {
-                throw new ContactError('Anda sudah berteman dengan pengguna ini', 409);
-            }
-            if (relation.status === 'pending') {
-                throw new ContactError('Permintaan pertemanan masih menunggu konfirmasi', 409);
-            }
-            if (relation.status === 'blocked') {
-                throw new ContactError('Tidak dapat mengirim permintaan pertemanan', 403);
-            }
-
-            await db
-                .delete(friendshipsTable)
+        db.transaction((tx) => {
+            const existingRows = tx
+                .select()
+                .from(friendshipsTable)
                 .where(
-                    and(
-                        eq(friendshipsTable.senderId, relation.senderId),
-                        eq(friendshipsTable.receiverId, relation.receiverId)
+                    or(
+                        and(
+                            eq(friendshipsTable.senderId, senderId),
+                            eq(friendshipsTable.receiverId, receiverId)
+                        ),
+                        and(
+                            eq(friendshipsTable.senderId, receiverId),
+                            eq(friendshipsTable.receiverId, senderId)
+                        )
                     )
-                );
-        }
+                )
+                .all();
 
-        await db.insert(friendshipsTable).values({
-            senderId,
-            receiverId,
-            status: 'pending',
+            for (const relation of existingRows) {
+                if (relation.status === 'accepted') {
+                    throw new ContactError('Anda sudah berteman dengan pengguna ini', 409);
+                }
+                if (relation.status === 'pending') {
+                    throw new ContactError('Permintaan pertemanan masih menunggu konfirmasi', 409);
+                }
+                if (relation.status === 'blocked') {
+                    throw new ContactError('Tidak dapat mengirim permintaan pertemanan', 403);
+                }
+            }
+
+            if (existingRows.length > 0) {
+                tx.delete(friendshipsTable)
+                    .where(
+                        or(
+                            and(
+                                eq(friendshipsTable.senderId, senderId),
+                                eq(friendshipsTable.receiverId, receiverId)
+                            ),
+                            and(
+                                eq(friendshipsTable.senderId, receiverId),
+                                eq(friendshipsTable.receiverId, senderId)
+                            )
+                        )
+                    )
+                    .run();
+            }
+
+            tx.insert(friendshipsTable)
+                .values({
+                    senderId,
+                    receiverId,
+                    status: 'pending',
+                })
+                .run();
         });
 
         logger.info('Permintaan pertemanan dikirim', {
@@ -257,29 +285,61 @@ export class ContactService {
             throw new ContactError('Pengguna tidak ditemukan', 404);
         }
 
-        const existing = await this.getRelationBetween(userId, targetUserId);
-        if (existing) {
-            await db
-                .update(friendshipsTable)
-                .set({
-                    status: 'blocked',
-                    blockedBy: userId,
-                    updatedAt: new Date(),
-                })
+        db.transaction((tx) => {
+            const existingRows = tx
+                .select()
+                .from(friendshipsTable)
                 .where(
-                    and(
-                        eq(friendshipsTable.senderId, existing.senderId),
-                        eq(friendshipsTable.receiverId, existing.receiverId)
+                    or(
+                        and(
+                            eq(friendshipsTable.senderId, userId),
+                            eq(friendshipsTable.receiverId, targetUserId)
+                        ),
+                        and(
+                            eq(friendshipsTable.senderId, targetUserId),
+                            eq(friendshipsTable.receiverId, userId)
+                        )
                     )
-                );
-        } else {
-            await db.insert(friendshipsTable).values({
-                senderId: userId,
-                receiverId: targetUserId,
-                status: 'blocked',
-                blockedBy: userId,
-            });
-        }
+                )
+                .all();
+
+            if (existingRows.length > 0) {
+                const [primary, ...duplicates] = existingRows;
+                tx.update(friendshipsTable)
+                    .set({
+                        status: 'blocked',
+                        blockedBy: userId,
+                        updatedAt: new Date(),
+                    })
+                    .where(
+                        and(
+                            eq(friendshipsTable.senderId, primary.senderId),
+                            eq(friendshipsTable.receiverId, primary.receiverId)
+                        )
+                    )
+                    .run();
+
+                for (const dup of duplicates) {
+                    tx.delete(friendshipsTable)
+                        .where(
+                            and(
+                                eq(friendshipsTable.senderId, dup.senderId),
+                                eq(friendshipsTable.receiverId, dup.receiverId)
+                            )
+                        )
+                        .run();
+                }
+            } else {
+                tx.insert(friendshipsTable)
+                    .values({
+                        senderId: userId,
+                        receiverId: targetUserId,
+                        status: 'blocked',
+                        blockedBy: userId,
+                    })
+                    .run();
+            }
+        });
 
         logger.info('Pengguna diblokir', {
             module: 'contacts',

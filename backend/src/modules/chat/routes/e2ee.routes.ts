@@ -147,8 +147,12 @@ export const e2eeRoutes = new Elysia({ prefix: '/api/e2ee' })
                 };
             }
             try {
-                const count = await e2eeService.distributeRoomKeys(roomId, user.id, body);
-                return { ok: true, count };
+                const { count, conflict } = await e2eeService.distributeRoomKeys(
+                    roomId,
+                    user.id,
+                    body
+                );
+                return { ok: true, count, conflict };
             } catch (error) {
                 if (error instanceof ChatServiceError) {
                     set.status = error.status;
