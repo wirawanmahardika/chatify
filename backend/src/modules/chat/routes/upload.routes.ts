@@ -1,10 +1,10 @@
 import { basename, extname } from 'node:path';
 import { Elysia } from 'elysia';
-import { logger } from '../../../infra/logger';
 import { uploadRateLimiter } from '../../../infra/rateLimit';
 import { storage } from '../../../infra/storage';
+import { AppError } from '../../../shared/errors';
 import { matchesFileMagicBytes } from '../../../shared/http';
-import { sessionPlugin } from '../../auth/session';
+import { requireAuthPlugin } from '../../auth/session';
 import {
     e2eeUploadMetaSchema,
     type MessageType,
@@ -31,15 +31,10 @@ const ALLOWED_UPLOAD_MIME: Record<string, { ext: string; type: MessageType }> = 
 };
 
 export const uploadRoutes = new Elysia()
-    .use(sessionPlugin)
+    .use(requireAuthPlugin)
     .post(
         '/api/rooms/:roomId/upload',
         async ({ params: { roomId }, request, user, set }) => {
-            if (!user) {
-                set.status = 401;
-                return { error: 'Silakan masuk terlebih dahulu' };
-            }
-
             const limit = uploadRateLimiter.check(user.id);
             if (!limit.allowed) {
                 set.status = 429;
@@ -51,131 +46,109 @@ export const uploadRoutes = new Elysia()
 
             const canSend = await messageService.canSendMessageInRoom(user.id, roomId);
             if (!canSend) {
-                set.status = 403;
-                return { error: 'Anda tidak memiliki izin mengirim lampiran di ruang ini' };
+                throw new AppError('Anda tidak memiliki izin mengirim lampiran di ruang ini', 403);
             }
 
-            try {
-                const formData = await request.formData();
-                const file = formData.get('file');
-                if (!(file instanceof File)) {
-                    set.status = 400;
-                    return { error: 'File wajib dipilih' };
+            const formData = await request.formData();
+            const file = formData.get('file');
+            if (!(file instanceof File)) {
+                throw new AppError('File wajib dipilih', 400);
+            }
+
+            const isE2eeUpload = formData.get('e2ee') === '1';
+
+            let storedFilename: string;
+            let messageType: MessageType;
+            let messageContent: string;
+            let attachmentName: string;
+
+            if (isE2eeUpload) {
+                if (file.size <= 20 || file.size > MAX_UPLOAD_BYTES + MAX_E2EE_UPLOAD_OVERHEAD) {
+                    throw new AppError('Ukuran file maksimal 5 MB', 400);
                 }
 
-                const isE2eeUpload = formData.get('e2ee') === '1';
-
-                let storedFilename: string;
-                let messageType: MessageType;
-                let messageContent: string;
-                let attachmentName: string;
-
-                if (isE2eeUpload) {
-                    if (
-                        file.size <= 20 ||
-                        file.size > MAX_UPLOAD_BYTES + MAX_E2EE_UPLOAD_OVERHEAD
-                    ) {
-                        set.status = 400;
-                        return { error: 'Ukuran file maksimal 5 MB' };
-                    }
-
-                    const parsedMeta = e2eeUploadMetaSchema.safeParse({
-                        e2eeType: formData.get('e2eeType'),
-                        e2eeName: formData.get('e2eeName'),
-                    });
-                    if (!parsedMeta.success) {
-                        set.status = 400;
-                        return {
-                            error:
-                                parsedMeta.error.issues[0]?.message ||
-                                'Metadata lampiran terenkripsi tidak valid',
-                        };
-                    }
-
-                    const headerBytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-                    const hasValidMagic = E2EE_BLOB_MAGIC.every(
-                        (byte, idx) => headerBytes[idx] === byte
-                    );
-                    if (!hasValidMagic) {
-                        set.status = 400;
-                        return { error: 'Format berkas terenkripsi tidak valid' };
-                    }
-
-                    storedFilename = `${crypto.randomUUID()}.enc`;
-                    await storage.upload(`uploads/${storedFilename}`, file);
-                    messageType = parsedMeta.data.e2eeType;
-                    messageContent = parsedMeta.data.e2eeName;
-                    attachmentName = parsedMeta.data.e2eeName;
-                } else {
-                    if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
-                        set.status = 400;
-                        return { error: 'Ukuran file maksimal 5 MB' };
-                    }
-
-                    const normalizedMime = file.type.split(';')[0]?.trim().toLowerCase() || '';
-                    const mimeRule = ALLOWED_UPLOAD_MIME[normalizedMime];
-                    if (!mimeRule) {
-                        set.status = 400;
-                        return {
-                            error: 'Format file tidak didukung (gunakan JPG, PNG, GIF, WEBP, PDF, TXT, atau ZIP)',
-                        };
-                    }
-
-                    const validMagic = await matchesFileMagicBytes(file, normalizedMime);
-                    if (!validMagic) {
-                        set.status = 400;
-                        return { error: 'Isi berkas tidak sesuai dengan format yang dipilih' };
-                    }
-
-                    storedFilename = `${crypto.randomUUID()}.${mimeRule.ext}`;
-                    await storage.upload(`uploads/${storedFilename}`, file);
-
-                    const safeOriginalName =
-                        file.name.replace(/[^\w.\-\s]/g, '_').slice(0, 100) || storedFilename;
-                    messageType = mimeRule.type;
-                    messageContent = safeOriginalName;
-                    attachmentName = safeOriginalName;
-                }
-
-                const attachmentUrl = `/uploads/${storedFilename}`;
-
-                const created = await messageService.createMessage({
-                    roomId,
-                    userId: user.id,
-                    type: messageType,
-                    content: messageContent,
-                    attachmentUrl,
-                    attachmentName,
+                const parsedMeta = e2eeUploadMetaSchema.safeParse({
+                    e2eeType: formData.get('e2eeType'),
+                    e2eeName: formData.get('e2eeName'),
                 });
-
-                const hydrated = await messageService.getChatMessageById(created.id);
-                if (hydrated) {
-                    broadcastNewMessage(hydrated);
+                if (!parsedMeta.success) {
+                    throw new AppError(
+                        parsedMeta.error.issues[0]?.message ||
+                            'Metadata lampiran terenkripsi tidak valid',
+                        400
+                    );
                 }
 
-                set.status = 201;
-                return { message: hydrated };
-            } catch (error) {
-                logger.error('Gagal mengunggah file', { module: 'chat', roomId, error });
-                set.status = 500;
-                return { error: 'Gagal mengunggah file' };
+                const headerBytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+                const hasValidMagic = E2EE_BLOB_MAGIC.every(
+                    (byte, idx) => headerBytes[idx] === byte
+                );
+                if (!hasValidMagic) {
+                    throw new AppError('Format berkas terenkripsi tidak valid', 400);
+                }
+
+                storedFilename = `${crypto.randomUUID()}.enc`;
+                await storage.upload(`uploads/${storedFilename}`, file);
+                messageType = parsedMeta.data.e2eeType;
+                messageContent = parsedMeta.data.e2eeName;
+                attachmentName = parsedMeta.data.e2eeName;
+            } else {
+                if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
+                    throw new AppError('Ukuran file maksimal 5 MB', 400);
+                }
+
+                const normalizedMime = file.type.split(';')[0]?.trim().toLowerCase() || '';
+                const mimeRule = ALLOWED_UPLOAD_MIME[normalizedMime];
+                if (!mimeRule) {
+                    throw new AppError(
+                        'Format file tidak didukung (gunakan JPG, PNG, GIF, WEBP, PDF, TXT, atau ZIP)',
+                        400
+                    );
+                }
+
+                const validMagic = await matchesFileMagicBytes(file, normalizedMime);
+                if (!validMagic) {
+                    throw new AppError('Isi berkas tidak sesuai dengan format yang dipilih', 400);
+                }
+
+                storedFilename = `${crypto.randomUUID()}.${mimeRule.ext}`;
+                await storage.upload(`uploads/${storedFilename}`, file);
+
+                const safeOriginalName =
+                    file.name.replace(/[^\w.\-\s]/g, '_').slice(0, 100) || storedFilename;
+                messageType = mimeRule.type;
+                messageContent = safeOriginalName;
+                attachmentName = safeOriginalName;
             }
+
+            const attachmentUrl = `/uploads/${storedFilename}`;
+
+            const created = await messageService.createMessage({
+                roomId,
+                userId: user.id,
+                type: messageType,
+                content: messageContent,
+                attachmentUrl,
+                attachmentName,
+            });
+
+            const hydrated = await messageService.getChatMessageById(created.id);
+            if (hydrated) {
+                broadcastNewMessage(hydrated);
+            }
+
+            set.status = 201;
+            return { message: hydrated };
         },
         { params: roomParamsSchema }
     )
     .get(
         '/uploads/:filename',
-        async ({ params: { filename }, user, set }) => {
-            if (!user) {
-                set.status = 401;
-                return { error: 'Silakan masuk terlebih dahulu' };
-            }
-
+        async ({ params: { filename }, user }) => {
             const attachmentUrl = `/uploads/${filename}`;
             const allowed = await messageService.canAccessUpload(user.id, attachmentUrl);
             if (!allowed) {
-                set.status = 403;
-                return { error: 'Akses ditolak' };
+                throw new AppError('Akses ditolak', 403);
             }
 
             const safeName = basename(filename);
@@ -183,8 +156,7 @@ export const uploadRoutes = new Elysia()
                 cacheControl: 'private, max-age=86400',
             });
             if (!response) {
-                set.status = 404;
-                return { error: 'File tidak ditemukan' };
+                throw new AppError('File tidak ditemukan', 404);
             }
 
             const headers = new Headers(response.headers);

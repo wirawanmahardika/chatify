@@ -1,9 +1,12 @@
 import { Elysia } from 'elysia';
 import { config } from './config';
+import { logger } from './infra/logger';
 import authModule from './modules/auth';
 import chatModule from './modules/chat';
 import contactsModule from './modules/contacts';
 import profileModule from './modules/profile';
+import { AppError } from './shared/errors';
+import { formatValidationError } from './shared/http';
 
 export function buildCspHeader(
     nodeEnv: 'development' | 'production' | 'test' = config.NODE_ENV
@@ -33,6 +36,23 @@ export function createApp() {
             sign: ['session'],
         },
     })
+        .onError({ as: 'global' }, ({ code, error, set }) => {
+            if (code === 'VALIDATION') {
+                set.status = 422;
+                return formatValidationError(error, 'Data yang dikirim tidak valid');
+            }
+            if (error instanceof AppError) {
+                set.status = error.status;
+                return { error: error.message };
+            }
+            if (code === 'NOT_FOUND') {
+                set.status = 404;
+                return { error: 'Sumber daya tidak ditemukan' };
+            }
+            logger.error('Kesalahan tidak terduga pada server', { module: 'http', error });
+            set.status = 500;
+            return { error: 'Terjadi kesalahan pada server, silakan coba lagi' };
+        })
         .onAfterHandle(({ set }) => {
             set.headers['X-Content-Type-Options'] = 'nosniff';
             set.headers['X-Frame-Options'] = 'DENY';

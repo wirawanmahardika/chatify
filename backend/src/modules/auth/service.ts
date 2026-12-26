@@ -2,16 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { eq, or } from 'drizzle-orm';
 import { db, sessionsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
+import { AppError } from '../../shared/errors';
 import { generateFriendCode, generateUserId } from '../../shared/idGenerator';
 import type { LoginBody, RegisterBody, Session, User } from './model';
 
-export class AuthError extends Error {
-    readonly status: number;
-
+export class AuthError extends AppError {
     constructor(message: string, status = 400) {
-        super(message);
+        super(message, status);
         this.name = 'AuthError';
-        this.status = status;
     }
 }
 

@@ -1,9 +1,8 @@
-export class ChatServiceError extends Error {
-    readonly status: number;
+import { AppError } from '../../shared/errors';
 
-    constructor(message: string, status: number = 403) {
-        super(message);
+export class ChatServiceError extends AppError {
+    constructor(message: string, status = 403) {
+        super(message, status);
         this.name = 'ChatServiceError';
-        this.status = status;
     }
 }

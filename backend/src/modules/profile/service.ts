@@ -1,14 +1,15 @@
 import { and, desc, eq, gt, ne } from 'drizzle-orm';
 import { db, sessionsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
+import { AppError } from '../../shared/errors';
 import { generateFriendCode } from '../../shared/idGenerator';
 import type { Session, User } from '../auth/model';
 import { matchesPublicSessionId } from '../auth/session';
 import type { ChangePasswordBody, UpdateProfileBody } from './model';
 
-export class ProfileError extends Error {
-    constructor(message: string) {
-        super(message);
+export class ProfileError extends AppError {
+    constructor(message: string, status = 400) {
+        super(message, status);
         this.name = 'ProfileError';
     }
 }

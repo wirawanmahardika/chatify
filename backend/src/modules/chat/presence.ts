@@ -20,8 +20,8 @@ export interface WSClientState {
 }
 
 const roomSockets = new Map<string, Set<string>>();
-const userSockets = new Map<string, Set<string>>();
 const sessionSockets = new Map<string, Set<string>>();
+export const onlineUsers = new Map<string, Set<string>>();
 
 function addToIndex(index: Map<string, Set<string>>, key: string, wsId: string): void {
     let set = index.get(key);
@@ -42,7 +42,7 @@ function removeFromIndex(index: Map<string, Set<string>>, key: string, wsId: str
 }
 
 function indexClientState(wsId: string, state: WSClientState): void {
-    addToIndex(userSockets, state.user.id, wsId);
+    addToIndex(onlineUsers, state.user.id, wsId);
     addToIndex(sessionSockets, state.sessionId, wsId);
     for (const roomId of state.subscribedRooms) {
         addToIndex(roomSockets, roomId, wsId);
@@ -50,7 +50,7 @@ function indexClientState(wsId: string, state: WSClientState): void {
 }
 
 function unindexClientState(wsId: string, state: WSClientState): void {
-    removeFromIndex(userSockets, state.user.id, wsId);
+    removeFromIndex(onlineUsers, state.user.id, wsId);
     removeFromIndex(sessionSockets, state.sessionId, wsId);
     for (const roomId of state.subscribedRooms) {
         removeFromIndex(roomSockets, roomId, wsId);
@@ -78,14 +78,41 @@ class ClientStateMap extends Map<string, WSClientState> {
 
     override clear(): void {
         roomSockets.clear();
-        userSockets.clear();
+        onlineUsers.clear();
         sessionSockets.clear();
         super.clear();
     }
 }
 
 export const states: Map<string, WSClientState> = new ClientStateMap();
-export const onlineUsers = new Map<string, Set<string>>();
+
+export function registerSocket(wsId: string, state: WSClientState): void {
+    const wasOffline = !onlineUsers.has(state.user.id);
+    for (const roomId of state.subscribedRooms) {
+        state.ws.subscribe?.(roomId);
+    }
+    states.set(wsId, state);
+    if (wasOffline) {
+        broadcastPresence(state.subscribedRooms, state.user.id, true, null);
+    }
+}
+
+export async function unregisterSocket(wsId: string): Promise<void> {
+    const client = states.get(wsId);
+    if (!client) return;
+
+    const subscribedRooms = Array.from(client.subscribedRooms);
+    const userId = client.user.id;
+    for (const roomId of subscribedRooms) {
+        client.ws.unsubscribe?.(roomId);
+    }
+    states.delete(wsId);
+
+    if (!onlineUsers.has(userId)) {
+        const lastSeenAt = await profileService.updateLastSeen(userId).catch(() => new Date());
+        broadcastPresence(subscribedRooms, userId, false, lastSeenAt);
+    }
+}
 
 function sendEvent(ws: WSClientHandle, event: WsServerEvent): void {
     try {
@@ -119,7 +146,7 @@ export function subscribeUsersToRoom(
     eventType: 'room:created' | 'room:updated' = 'room:created'
 ): void {
     for (const userId of new Set(userIds)) {
-        const wsIds = userSockets.get(userId);
+        const wsIds = onlineUsers.get(userId);
         if (!wsIds) continue;
         for (const wsId of wsIds) {
             const client = states.get(wsId);
@@ -139,7 +166,7 @@ export function subscribeUsersToRoom(
  * dan kirim event `room:removed`.
  */
 export function unsubscribeUserFromRoom(userId: string, roomId: string): void {
-    const wsIds = userSockets.get(userId);
+    const wsIds = onlineUsers.get(userId);
     if (!wsIds) return;
     for (const wsId of wsIds) {
         const client = states.get(wsId);
@@ -322,7 +349,7 @@ export function disconnectUserSockets(
     userId: string,
     options?: { exceptSessionId?: string | null; reason?: string }
 ): void {
-    const wsIds = userSockets.get(userId);
+    const wsIds = onlineUsers.get(userId);
     if (!wsIds) return;
     const reason = options?.reason ?? 'Sesi Anda telah dicabut';
     for (const wsId of Array.from(wsIds)) {
@@ -344,15 +371,10 @@ function cleanupDisconnectedState(wsId: string): void {
         client.ws.unsubscribe?.(roomId);
     }
     states.delete(wsId);
-    const sockets = onlineUsers.get(userId);
-    if (sockets) {
-        sockets.delete(wsId);
-        if (sockets.size === 0) {
-            onlineUsers.delete(userId);
-            const now = new Date();
-            broadcastPresence(subscribedRooms, userId, false, now);
-            void profileService.updateLastSeen(userId).catch(() => {});
-        }
+    if (!onlineUsers.has(userId)) {
+        const now = new Date();
+        broadcastPresence(subscribedRooms, userId, false, now);
+        void profileService.updateLastSeen(userId).catch(() => {});
     }
 }
 

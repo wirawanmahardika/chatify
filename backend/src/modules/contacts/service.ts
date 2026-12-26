@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, like, ne, or } from 'drizzle-orm';
 import { db, friendshipsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
+import { AppError } from '../../shared/errors';
 import { normalizeFriendCode } from '../../shared/idGenerator';
 import type {
     FriendshipStatus,
@@ -9,13 +10,10 @@ import type {
     UserSearchResult,
 } from './model';
 
-export class ContactError extends Error {
-    readonly status: number;
-
+export class ContactError extends AppError {
     constructor(message: string, status = 400) {
-        super(message);
+        super(message, status);
         this.name = 'ContactError';
-        this.status = status;
     }
 }
 

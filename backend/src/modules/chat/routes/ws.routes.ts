@@ -6,17 +6,16 @@ import {
     wsTypingRateLimiter,
 } from '../../../infra/rateLimit';
 import { sessionPlugin, verifyWsToken } from '../../auth/session';
-import { profileService } from '../../profile/service';
 import { ChatServiceError } from '../errors';
 import { type WsServerEvent, wsConnectQuerySchema, wsIncomingMessageSchema } from '../model';
 import {
     broadcastNewMessage,
-    broadcastPresence,
     broadcastReadReceipts,
     broadcastRoomEvent,
-    onlineUsers,
+    registerSocket,
     states,
     subscribeSocketToRoom,
+    unregisterSocket,
 } from '../presence';
 import { messageService } from '../services/message.service';
 import { roomService } from '../services/room.service';
@@ -76,27 +75,14 @@ export const wsRoutes = new Elysia()
             }
 
             const userRooms = await roomService.getUserRooms(user.id);
-            const subscribedRooms = new Set<string>();
-            for (const room of userRooms) {
-                ws.subscribe(room.id);
-                subscribedRooms.add(room.id);
-            }
+            const subscribedRooms = new Set(userRooms.map((room) => room.id));
 
-            states.set(ws.id, {
+            registerSocket(ws.id, {
                 ws,
                 user,
                 sessionId,
                 subscribedRooms,
             });
-
-            const sockets = onlineUsers.get(user.id) ?? new Set<string>();
-            const wasOffline = sockets.size === 0;
-            sockets.add(ws.id);
-            onlineUsers.set(user.id, sockets);
-
-            if (wasOffline) {
-                broadcastPresence(subscribedRooms, user.id, true, null);
-            }
         },
         async message(ws, data) {
             const clientState = states.get(ws.id);
@@ -263,25 +249,6 @@ export const wsRoutes = new Elysia()
             }
         },
         async close(ws) {
-            const clientState = states.get(ws.id);
-            if (!clientState) return;
-
-            const { user, subscribedRooms } = clientState;
-            for (const roomId of subscribedRooms) {
-                ws.unsubscribe(roomId);
-            }
-            states.delete(ws.id);
-
-            const sockets = onlineUsers.get(user.id);
-            if (!sockets) return;
-
-            sockets.delete(ws.id);
-            if (sockets.size === 0) {
-                onlineUsers.delete(user.id);
-                const lastSeenAt = await profileService
-                    .updateLastSeen(user.id)
-                    .catch(() => new Date());
-                broadcastPresence(subscribedRooms, user.id, false, lastSeenAt);
-            }
+            await unregisterSocket(ws.id);
         },
     });
