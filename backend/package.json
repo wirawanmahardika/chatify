@@ -24,7 +24,6 @@
     "devDependencies": {
         "@biomejs/biome": "^2.6.10",
         "@types/bun": "^1.3.14",
-        "bun-types": "^1.3.14",
         "drizzle-kit": "1.0.0-rc.6"
     },
     "overrides": {

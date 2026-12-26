@@ -17,6 +17,7 @@ import type { RoomSummary } from '../../lib/types'
 import { Avatar } from '../../shared/components/Avatar'
 import { formatRoomTime, getDisplayName } from '../../shared/utils/format'
 import { ChatPanel } from './components/ChatPanel'
+import { E2EEBackupPrompt } from './components/E2EEBackupPrompt'
 import { E2EERecoveryBanner } from './components/E2EERecoveryBanner'
 import { NewDirectModal, NewGroupModal } from './components/GroupModals'
 
@@ -206,6 +207,7 @@ export function ChatWorkspace() {
           }
         }}
       />
+      <E2EEBackupPrompt key={user.id} userId={user.id} hasE2eeBackup={user.hasE2eeBackup} />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Kolom Kiri: Daftar Obrolan */}

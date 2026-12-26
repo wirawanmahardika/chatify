@@ -292,31 +292,6 @@ export class MessageService {
         return message;
     }
 
-    /** ID pesan milik `senderId` yang berubah status menjadi "dibaca" pada rentang (from, to]. */
-    async getMessageIdsReadInRange(
-        roomId: string,
-        senderId: string,
-        from: Date,
-        to: Date,
-        limit: number = 100
-    ): Promise<number[]> {
-        const rows = await db
-            .select({ id: messagesTable.id })
-            .from(messagesTable)
-            .where(
-                and(
-                    eq(messagesTable.roomId, roomId),
-                    eq(messagesTable.userId, senderId),
-                    gt(messagesTable.createdAt, from),
-                    lte(messagesTable.createdAt, to),
-                    isNull(messagesTable.deletedAt)
-                )
-            )
-            .orderBy(desc(messagesTable.id))
-            .limit(limit);
-        return rows.map((r) => r.id);
-    }
-
     /**
      * Ambil seluruh pesan yang berubah status menjadi "dibaca" untuk semua pengirim sekaligus
      * (menggantikan pola N+1 query per viewer).

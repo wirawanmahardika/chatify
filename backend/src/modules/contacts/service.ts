@@ -536,17 +536,6 @@ export class ContactService {
                 avatarUrl: f.avatarUrl ?? null,
             }));
     }
-
-    async getAllOtherUsers(currentUserId: string): Promise<{ id: string; username: string }[]> {
-        return db
-            .select({
-                id: usersTable.id,
-                username: usersTable.username,
-            })
-            .from(usersTable)
-            .where(and(ne(usersTable.id, currentUserId), isNull(usersTable.deletedAt)))
-            .orderBy(usersTable.username);
-    }
 }
 
 export const contactService = new ContactService();

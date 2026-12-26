@@ -3,6 +3,7 @@ import { AlertCircle, ArrowRight, AtSign, Eye, EyeOff, Lock, Mail, User } from '
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ApiError, authApi } from '../../lib/api'
+import { markJustRegistered } from '../chat/utils/e2eeBackupPrompt'
 import { AuthLayout } from './AuthShowcase'
 
 export function RegisterPage() {
@@ -24,6 +25,7 @@ export function RegisterPage() {
         password,
       }),
     onSuccess: (data) => {
+      markJustRegistered()
       queryClient.setQueryData(['auth', 'me'], data)
       navigate('/', { replace: true })
     },

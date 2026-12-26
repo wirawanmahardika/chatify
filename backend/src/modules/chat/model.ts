@@ -13,13 +13,8 @@ export const roomSchema = z.object({
 });
 export type Room = z.infer<typeof roomSchema>;
 
-export const E2E_PREFIX = 'e2e:v1:';
 export const E2E_CIPHERTEXT_REGEX = /^e2e:v([1-9]\d*):/;
 export const isE2ECiphertext = (value: string): boolean => E2E_CIPHERTEXT_REGEX.test(value);
-export const parseE2EKeyVersion = (value: string): number | null => {
-    const match = value.match(E2E_CIPHERTEXT_REGEX);
-    return match ? Number(match[1]) : null;
-};
 
 export const messageTypeSchema = z.enum(['text', 'image', 'file']);
 export type MessageType = z.infer<typeof messageTypeSchema>;
@@ -121,12 +116,6 @@ const messageContentSchema = z
         (val) => (isE2ECiphertext(val) ? val.length <= 4096 : val.length <= 1000),
         'Pesan maksimal 1000 karakter'
     );
-
-export const sendMessageSchema = z.object({
-    roomId: z.string().min(1, 'ID ruang obrolan wajib diisi'),
-    content: messageContentSchema,
-});
-export type SendMessage = z.infer<typeof sendMessageSchema>;
 
 export const saveIdentityKeysSchema = z.object({
     publicKey: z

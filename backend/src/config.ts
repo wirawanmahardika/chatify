@@ -10,7 +10,6 @@ const envSchema = z
         DB_URL: z.string().optional(),
         TEST_DB_URL: z.string().optional(),
         COOKIE_SECRET: z.string().optional(),
-        WS_URL: z.string().optional(),
         ALLOWED_ORIGINS: z.string().optional(),
         TRUST_PROXY: z
             .enum(['true', 'false', '1', '0'])
@@ -58,33 +57,6 @@ const envSchema = z
                     code: 'custom',
                     path: ['S3_SECRET_ACCESS_KEY'],
                     message: 'S3_SECRET_ACCESS_KEY wajib diisi',
-                });
-            }
-        }
-
-        const wsUrl = data.WS_URL?.trim();
-        if (wsUrl) {
-            let parsedWsUrl: URL | null = null;
-            try {
-                parsedWsUrl = new URL(wsUrl);
-            } catch {
-                parsedWsUrl = null;
-            }
-
-            if (
-                !parsedWsUrl ||
-                (parsedWsUrl.protocol !== 'ws:' && parsedWsUrl.protocol !== 'wss:')
-            ) {
-                ctx.addIssue({
-                    code: 'custom',
-                    path: ['WS_URL'],
-                    message: 'WS_URL harus berupa URL WebSocket yang valid (ws:// atau wss://)',
-                });
-            } else if (data.NODE_ENV === 'production' && parsedWsUrl.protocol !== 'wss:') {
-                ctx.addIssue({
-                    code: 'custom',
-                    path: ['WS_URL'],
-                    message: 'WS_URL wajib menggunakan protokol wss:// saat production',
                 });
             }
         }
@@ -154,7 +126,6 @@ const envSchema = z
             DB_URL: data.DB_URL || DEV_DB_URL,
             TEST_DB_URL: data.TEST_DB_URL || ':memory:',
             COOKIE_SECRET: data.COOKIE_SECRET || DEV_COOKIE_SECRET,
-            WS_URL: data.WS_URL?.trim() || undefined,
             ALLOWED_ORIGINS: data.ALLOWED_ORIGINS?.trim()
                 ? data.ALLOWED_ORIGINS.split(',')
                       .map((item) => item.trim())

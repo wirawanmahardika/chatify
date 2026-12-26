@@ -71,12 +71,3 @@ export function isAllowedWsOrigin(
 
     return parsedOrigin.origin === expectedOrigin;
 }
-
-export function buildWsConnectUrl(baseWsUrl: string, wsToken?: string): string {
-    const trimmedToken = wsToken?.trim();
-    if (!trimmedToken) {
-        return baseWsUrl;
-    }
-    const separator = baseWsUrl.includes('?') ? '&' : '?';
-    return `${baseWsUrl}${separator}token=${encodeURIComponent(trimmedToken)}`;
-}

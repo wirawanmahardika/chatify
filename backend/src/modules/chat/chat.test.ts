@@ -16,15 +16,16 @@ import {
 import { authService } from '../auth/service';
 import { createWsToken, verifyWsToken } from '../auth/session';
 import { contactService } from '../contacts/service';
+import { ChatServiceError } from './errors';
 import {
     createGroupBodySchema,
     editMessageBodySchema,
     reactionBodySchema,
-    sendMessageSchema,
     wsIncomingMessageSchema,
 } from './model';
 import { broadcastRoomEvent, disconnectSessionSockets, onlineUsers, states } from './presence';
-import { ChatServiceError, chatService } from './service';
+import { messageService } from './services/message.service';
+import { roomService } from './services/room.service';
 import { isAllowedWsOrigin } from './wsSecurity';
 
 const VALID_PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
@@ -45,11 +46,19 @@ describe('Chat Module', () => {
 
     describe('Zod Validation', () => {
         it('menolak pesan kosong atau terlalu panjang', () => {
-            expect(sendMessageSchema.safeParse({ roomId: 'room-1', content: '   ' }).success).toBe(
-                false
-            );
             expect(
-                sendMessageSchema.safeParse({ roomId: 'room-1', content: 'a'.repeat(1001) }).success
+                wsIncomingMessageSchema.safeParse({
+                    type: 'message:send',
+                    roomId: 'room-1',
+                    content: '   ',
+                }).success
+            ).toBe(false);
+            expect(
+                wsIncomingMessageSchema.safeParse({
+                    type: 'message:send',
+                    roomId: 'room-1',
+                    content: 'a'.repeat(1001),
+                }).success
             ).toBe(false);
         });
 
@@ -100,19 +109,19 @@ describe('Chat Module', () => {
             await contactService.addFriendship(userA.id, userB.id);
             await contactService.updateStatusFriendship(userB.id, userA.id, 'accepted');
 
-            const { roomId } = await chatService.getOrCreateDirectRoom(userA.id, userB.id);
-            expect(await chatService.canSendMessageInRoom(userA.id, roomId)).toBe(true);
+            const { roomId } = await roomService.getOrCreateDirectRoom(userA.id, userB.id);
+            expect(await messageService.canSendMessageInRoom(userA.id, roomId)).toBe(true);
 
             await contactService.blockUser(userA.id, userB.id);
-            expect(await chatService.canSendMessageInRoom(userA.id, roomId)).toBe(false);
-            expect(await chatService.canSendMessageInRoom(userB.id, roomId)).toBe(false);
+            expect(await messageService.canSendMessageInRoom(userA.id, roomId)).toBe(false);
+            expect(await messageService.canSendMessageInRoom(userB.id, roomId)).toBe(false);
 
-            await expect(chatService.getOrCreateDirectRoom(userB.id, userA.id)).rejects.toThrow(
+            await expect(roomService.getOrCreateDirectRoom(userB.id, userA.id)).rejects.toThrow(
                 ChatServiceError
             );
 
             await contactService.unblockUser(userA.id, userB.id);
-            expect(await chatService.canSendMessageInRoom(userA.id, roomId)).toBe(true);
+            expect(await messageService.canSendMessageInRoom(userA.id, roomId)).toBe(true);
         });
 
         it('auto-subscribe WS ketika direct room atau grup baru dibuat dan unsubscribe saat dikeluarkan', async () => {
@@ -188,8 +197,8 @@ describe('Chat Module', () => {
             });
 
             const [res1, res2] = await Promise.all([
-                chatService.getOrCreateDirectRoom(userA.id, userB.id),
-                chatService.getOrCreateDirectRoom(userB.id, userA.id),
+                roomService.getOrCreateDirectRoom(userA.id, userB.id),
+                roomService.getOrCreateDirectRoom(userB.id, userA.id),
             ]);
 
             expect(res1.roomId).toBe(res2.roomId);
@@ -197,10 +206,10 @@ describe('Chat Module', () => {
             const allRooms = await db.select().from(roomsTable);
             expect(allRooms).toHaveLength(1);
 
-            const { roomId: groupId } = await chatService.createGroupRoom(userA.id, 'Grup Inti', [
+            const { roomId: groupId } = await roomService.createGroupRoom(userA.id, 'Grup Inti', [
                 userB.id,
             ]);
-            const groupDetail = await chatService.getRoomAndOpponent(
+            const groupDetail = await roomService.getRoomAndOpponent(
                 groupId,
                 userA.id,
                 new Set([userB.id])
@@ -301,8 +310,8 @@ describe('Chat Module', () => {
                 password: 'password123',
             });
 
-            const { roomId } = await chatService.getOrCreateDirectRoom(userA.id, userB.id);
-            await chatService.createMessage({
+            const { roomId } = await roomService.getOrCreateDirectRoom(userA.id, userB.id);
+            await messageService.createMessage({
                 roomId,
                 userId: userA.id,
                 content: 'Pesan rahasia',
@@ -400,13 +409,13 @@ describe('Chat Module', () => {
                 password: 'password123',
             });
 
-            const { roomId } = await chatService.getOrCreateDirectRoom(userA.id, userB.id);
-            const firstMsg = await chatService.createMessage({
+            const { roomId } = await roomService.getOrCreateDirectRoom(userA.id, userB.id);
+            const firstMsg = await messageService.createMessage({
                 roomId,
                 userId: userA.id,
                 content: 'Halo pertama',
             });
-            const replyMsg = await chatService.createMessage({
+            const replyMsg = await messageService.createMessage({
                 roomId,
                 userId: userB.id,
                 content: 'Balasan untuk halo',
@@ -529,7 +538,7 @@ describe('Chat Module', () => {
                 password: 'password123',
             });
 
-            const { roomId } = await chatService.getOrCreateDirectRoom(alice.id, bob.id);
+            const { roomId } = await roomService.getOrCreateDirectRoom(alice.id, bob.id);
             const app = createApp();
             const login = async (identifier: string) => {
                 const res = await app.handle(
@@ -626,7 +635,7 @@ describe('Chat Module', () => {
                 username: 'e2e_charlie',
                 password: 'password123',
             });
-            const { roomId: groupRoomId } = await chatService.createGroupRoom(
+            const { roomId: groupRoomId } = await roomService.createGroupRoom(
                 alice.id,
                 'Grup E2EE',
                 [bob.id, charlie.id]
@@ -741,22 +750,21 @@ describe('Chat Module', () => {
             expect(prodCsp).not.toContain('unsafe-inline');
         });
 
-        it('envSchema mengizinkan development tanpa S3 dan mewajibkan S3 serta wss:// di production', () => {
+        it('envSchema mengizinkan development tanpa S3 dan mewajibkan S3 serta https:// ALLOWED_ORIGINS di production', () => {
             const devNoS3 = envSchema.safeParse({ NODE_ENV: 'development' });
             expect(devNoS3.success).toBe(true);
 
-            const wsInProd = envSchema.safeParse({
+            const httpOriginInProd = envSchema.safeParse({
                 ...baseProdEnv,
-                WS_URL: 'ws://chat.example.com/ws',
+                ALLOWED_ORIGINS: 'http://chat.example.com',
             });
-            expect(wsInProd.success).toBe(false);
+            expect(httpOriginInProd.success).toBe(false);
 
-            const validWss = envSchema.safeParse({
+            const validProd = envSchema.safeParse({
                 ...baseProdEnv,
-                WS_URL: 'wss://chat.example.com/ws',
                 ALLOWED_ORIGINS: 'https://chat.example.com',
             });
-            expect(validWss.success).toBe(true);
+            expect(validProd.success).toBe(true);
         });
 
         it('isAllowedWsOrigin menolak Origin kosong, null, dan cross-origin', () => {
