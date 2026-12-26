@@ -18,9 +18,14 @@ trigger: always_on
 
 ## XSS & Input/Output Safety
 
-- Never render untrusted user input (chat messages, usernames, room names) as unescaped/raw HTML in `@kitajs/html` JSX.
+- Never render untrusted user input (chat messages, usernames, room names) as raw HTML (no `dangerouslySetInnerHTML` with untrusted content).
 - Validate and sanitize all incoming HTTP inputs (`body`, `query`, `params`) and WebSocket payloads with **Zod** schemas before processing.
 - Use Drizzle ORM parameterized queries; never concatenate user input into raw SQL strings.
+
+## E2EE Key Lifecycle & Backup Safety
+
+- On logout, always clear the decrypted plaintext cache (`clearDecryptedMessages`) and wipe local identity keys by default unless the user explicitly opts in to keep the key on a trusted device.
+- Bound PBKDF2 iteration counts (`100_000..2_000_000`) when restoring encrypted key backups to prevent DoS or weak-KDF downgrade.
 
 ## Data Exposure & Secrets
 

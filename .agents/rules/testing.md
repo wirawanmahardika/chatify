@@ -12,13 +12,13 @@ trigger: always_on
 ## Integrity & Verification (LLM Guardrails)
 
 - **Fix code, not tests**: Never weaken assertions, add `.skip`, or alter expected behavior just to make a failing test pass when the implementation has a bug.
-- **Verify after final edits**: Always run the relevant `bun test` suite after your last edit and report exact results—never claim tests pass based on assumptions or stale runs.
+- **Verify after final edits**: Always run `cd backend && bun run check` after backend edits and `cd frontend && bun run lint && bun run build` after frontend edits, then report exact results—never claim checks pass based on assumptions or stale runs.
 - **Regression tests for bug fixes**: When fixing a bug, include a test that reproduces the failure case and confirms the fix.
 
 ## What to Test & Assertion Quality
 
 - Test observable behavior, validation failures, and edge cases rather than internal implementation details.
-- For routes (`index.ts`), verify HTTP status codes, cookies, `HX-Redirect` / `Location` headers, and key HTML/JSX partial output.
+- For routes (`index.ts` / `routes/*.ts`), verify HTTP status codes, cookies, security headers (CSP), and JSON response payloads (`error`, `fieldErrors`, domain data).
 - For validation (`model.ts`), test both valid payloads and invalid inputs (confirming Indonesian error messages).
 - Use specific assertions (`toEqual`, `toContain`, `toThrow`) instead of generic truthy checks.
 
