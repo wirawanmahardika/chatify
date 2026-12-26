@@ -14,7 +14,9 @@ import { useNavigate } from 'react-router'
 import { useAuthSession } from '../../app/authQuery'
 import { ApiError, profileApi } from '../../lib/api'
 import { e2eeEngine } from '../../lib/crypto/e2ee'
+import { clearAllLocalData } from '../../lib/db'
 import type { AuthUser, PresenceStatus } from '../../lib/types'
+import { wsClient } from '../../lib/ws'
 import { Avatar } from '../../shared/components/Avatar'
 import { useUiStore } from '../../shared/stores/uiStore'
 import { formatRoomTime, getDisplayName } from '../../shared/utils/format'
@@ -31,6 +33,7 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
   const queryClient = useQueryClient()
   const { data: session } = useAuthSession()
   const pushToast = useUiStore((s) => s.pushToast)
+  const clearSessionState = useUiStore((s) => s.clearSessionState)
   const avatarInputRef = useRef<HTMLInputElement>(null)
 
   const [displayName, setDisplayName] = useState(user.displayName ?? '')
@@ -135,8 +138,12 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
 
   const deleteAccountMutation = useMutation({
     mutationFn: () => profileApi.deleteAccount(deletePassword),
-    onSuccess: () => {
+    onSuccess: async () => {
+      wsClient.disconnect()
       e2eeEngine.clearMemoryCache()
+      await clearAllLocalData()
+      clearSessionState()
+      queryClient.setQueryData(['auth', 'me'], null)
       queryClient.clear()
       pushToast('info', 'Akun berhasil dinonaktifkan')
       navigate('/login', { replace: true })

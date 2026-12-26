@@ -1,6 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { type ReactNode, useEffect } from 'react'
 import { e2eeEngine } from '../lib/crypto/e2ee'
+import {
+  clearAllLocalData,
+  clearDecryptedCacheForRoom,
+  purgeForeignAccountLocalData,
+  removeDecryptedMessage,
+} from '../lib/db'
 import type { ChatMessage, RoomDetail, RoomSummary, WsServerEvent } from '../lib/types'
 import { wsClient } from '../lib/ws'
 import { applyDocumentTheme, useUiStore } from '../shared/stores/uiStore'
@@ -12,6 +18,7 @@ function RealtimeBridge() {
   const setTyping = useUiStore((s) => s.setTyping)
   const pruneExpiredTyping = useUiStore((s) => s.pruneExpiredTyping)
   const pushToast = useUiStore((s) => s.pushToast)
+  const clearSessionState = useUiStore((s) => s.clearSessionState)
 
   const currentUserId = session?.user?.id ?? null
   const wsToken = session?.wsToken ?? null
@@ -32,9 +39,11 @@ function RealtimeBridge() {
       return
     }
 
-    void e2eeEngine.ensureIdentityKey().catch(() => {
-      // Status ditangani oleh e2eeEngine
-    })
+    void purgeForeignAccountLocalData(currentUserId)
+      .then(() => e2eeEngine.ensureIdentityKey())
+      .catch(() => {
+        // Status ditangani oleh e2eeEngine
+      })
 
     wsClient.connect(wsToken)
 
@@ -97,6 +106,9 @@ function RealtimeBridge() {
         }
 
         case 'message:updated': {
+          if (event.message.deletedAt) {
+            void removeDecryptedMessage(event.message.id)
+          }
           queryClient.setQueryData<{
             pages: Array<{ messages: ChatMessage[]; hasMore: boolean; nextCursor: number | null }>
             pageParams: Array<number | undefined>
@@ -204,6 +216,7 @@ function RealtimeBridge() {
 
         case 'room:removed': {
           e2eeEngine.invalidateRoomCache(event.roomId)
+          void clearDecryptedCacheForRoom(event.roomId)
           void queryClient.invalidateQueries({ queryKey: ['rooms'] })
           pushToast('warning', 'Anda telah dikeluarkan dari ruang grup')
           break
@@ -212,6 +225,8 @@ function RealtimeBridge() {
         case 'session:revoked': {
           wsClient.disconnect()
           e2eeEngine.clearMemoryCache()
+          void clearAllLocalData()
+          clearSessionState()
           queryClient.setQueryData(['auth', 'me'], null)
           queryClient.clear()
           pushToast('warning', event.reason || 'Sesi Anda telah diakhiri')
@@ -223,7 +238,7 @@ function RealtimeBridge() {
     return () => {
       unsubscribe()
     }
-  }, [currentUserId, wsToken, setTyping, pushToast])
+  }, [currentUserId, wsToken, setTyping, pushToast, clearSessionState])
 
   return null
 }

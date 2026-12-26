@@ -24,6 +24,7 @@ interface UiState {
   setDraft: (roomId: string, value: string) => void
   setTyping: (roomId: string, userId: string, name: string, isTyping: boolean) => void
   pruneExpiredTyping: () => void
+  clearSessionState: () => void
 }
 
 function getInitialTheme(): 'light' | 'dark' {
@@ -115,5 +116,9 @@ export const useUiStore = create<UiState>((set, get) => ({
       }
       return changed ? { typingByRoom: next } : state
     })
+  },
+
+  clearSessionState: () => {
+    set({ drafts: {}, typingByRoom: {} })
   },
 }))

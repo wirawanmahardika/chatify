@@ -14,7 +14,11 @@ import {
 import { type ChangeEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, messagesApi, roomsApi } from '../../../lib/api'
 import { E2EEError, e2eeEngine } from '../../../lib/crypto/e2ee'
-import { type DecryptedMessageRecord, searchDecryptedRoomMessages } from '../../../lib/db'
+import {
+  type DecryptedMessageRecord,
+  removeDecryptedMessage,
+  searchDecryptedRoomMessages,
+} from '../../../lib/db'
 import type { ChatMessage, ReactionEmoji, RoomSummary } from '../../../lib/types'
 import { wsClient } from '../../../lib/ws'
 import { Avatar } from '../../../shared/components/Avatar'
@@ -166,6 +170,10 @@ export function ChatPanel({
 
   const deleteMsgMutation = useMutation({
     mutationFn: (messageId: number) => messagesApi.remove(messageId),
+    onSuccess: (_, messageId) => {
+      void removeDecryptedMessage(messageId)
+      setSearchResults((prev) => prev.filter((item) => item.id !== messageId))
+    },
     onError: (err) => pushToast('error', err instanceof ApiError ? err.message : 'Gagal menghapus pesan'),
   })
 

@@ -60,7 +60,7 @@ export const changePasswordBodySchema = z
 export type ChangePasswordBody = z.infer<typeof changePasswordBodySchema>;
 
 export const sessionIdParamsSchema = z.object({
-    sessionId: z.string().regex(/^[a-f0-9]{64}$/i, 'ID sesi tidak valid'),
+    sessionId: z.string().regex(/^[a-f0-9]{32}$/i, 'ID sesi tidak valid'),
 });
 export type SessionIdParams = z.infer<typeof sessionIdParamsSchema>;
 

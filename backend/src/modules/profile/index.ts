@@ -5,8 +5,8 @@ import { profileSensitiveRateLimiter } from '../../infra/rateLimit';
 import { socketBus } from '../../infra/socketBus';
 import { storage } from '../../infra/storage';
 import { formatValidationError, matchesFileMagicBytes } from '../../shared/http';
-import { toAuthUser } from '../auth/model';
-import { sessionPlugin } from '../auth/session';
+import { type Session, toAuthUser } from '../auth/model';
+import { matchesPublicSessionId, sessionPlugin, toPublicSessionId } from '../auth/session';
 import {
     avatarFilenameParamsSchema,
     changePasswordBodySchema,
@@ -29,6 +29,18 @@ async function removeOldAvatarFile(avatarUrl?: string | null) {
     const oldFilename = basename(avatarUrl);
     if (!oldFilename) return;
     await storage.remove(`avatars/${oldFilename}`);
+}
+
+function serializeSession(session: Session, currentSessionId: string) {
+    return {
+        id: toPublicSessionId(session.id),
+        userAgent: session.userAgent ?? null,
+        ipAddress: session.ipAddress ?? null,
+        lastActiveAt: session.lastActiveAt,
+        createdAt: session.createdAt,
+        expiresAt: session.expiresAt,
+        isCurrent: session.id === currentSessionId,
+    };
 }
 
 const publicAvatarRoutes = new Elysia().get(
@@ -56,16 +68,7 @@ const protectedProfileRoutes = new Elysia({ prefix: '/api/profile' })
         }
         const sessions = await profileService.listSessions(user.id);
         return {
-            sessions: sessions.map((s) => ({
-                id: s.id,
-                userAgent: s.userAgent ?? null,
-                ipAddress: s.ipAddress ?? null,
-                lastActiveAt: s.lastActiveAt,
-                createdAt: s.createdAt,
-                expiresAt: s.expiresAt,
-                isCurrent: s.id === sessionId,
-            })),
-            currentSessionId: sessionId,
+            sessions: sessions.map((s) => serializeSession(s, sessionId)),
         };
     })
     .patch(
@@ -165,28 +168,33 @@ const protectedProfileRoutes = new Elysia({ prefix: '/api/profile' })
                 return { error: 'Silakan masuk terlebih dahulu' };
             }
 
-            if (params.sessionId === currentSessionId) {
+            if (matchesPublicSessionId(currentSessionId, params.sessionId)) {
                 set.status = 400;
                 return { error: 'Gunakan tombol Keluar untuk mengakhiri sesi saat ini' };
             }
 
-            await profileService.revokeSession(user.id, params.sessionId);
-            socketBus.disconnectSession(params.sessionId, 'Sesi ini dicabut oleh pemilik akun');
+            const revokedSessionId = await profileService.revokeSessionByPublicId(
+                user.id,
+                params.sessionId
+            );
+            if (revokedSessionId) {
+                socketBus.disconnectSession(revokedSessionId, 'Sesi ini dicabut oleh pemilik akun');
+            }
             const sessions = await profileService.listSessions(user.id);
             return {
                 ok: true,
-                sessions: sessions.map((s) => ({
-                    id: s.id,
-                    userAgent: s.userAgent ?? null,
-                    ipAddress: s.ipAddress ?? null,
-                    lastActiveAt: s.lastActiveAt,
-                    createdAt: s.createdAt,
-                    expiresAt: s.expiresAt,
-                    isCurrent: s.id === currentSessionId,
-                })),
+                sessions: sessions.map((s) => serializeSession(s, currentSessionId)),
             };
         },
-        { params: sessionIdParamsSchema }
+        {
+            params: sessionIdParamsSchema,
+            error({ code, error, set }) {
+                if (code === 'VALIDATION') {
+                    set.status = 422;
+                    return formatValidationError(error, 'ID sesi tidak valid');
+                }
+            },
+        }
     )
     .post('/sessions/revoke-others', async ({ set, user, sessionId: currentSessionId }) => {
         if (!user || !currentSessionId) {
@@ -203,15 +211,7 @@ const protectedProfileRoutes = new Elysia({ prefix: '/api/profile' })
         return {
             ok: true,
             revokedCount,
-            sessions: sessions.map((s) => ({
-                id: s.id,
-                userAgent: s.userAgent ?? null,
-                ipAddress: s.ipAddress ?? null,
-                lastActiveAt: s.lastActiveAt,
-                createdAt: s.createdAt,
-                expiresAt: s.expiresAt,
-                isCurrent: s.id === currentSessionId,
-            })),
+            sessions: sessions.map((s) => serializeSession(s, currentSessionId)),
         };
     })
     .post(

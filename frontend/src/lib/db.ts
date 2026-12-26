@@ -62,10 +62,45 @@ export async function searchDecryptedRoomMessages(
   }
 }
 
+export async function removeDecryptedMessage(messageId: number) {
+  if (messageId <= 0) return
+  try {
+    await localDb.decryptedMessages.delete(messageId)
+  } catch {
+    // Abaikan jika IndexedDB tidak tersedia
+  }
+}
+
 export async function clearDecryptedCacheForRoom(roomId: string) {
   try {
     await localDb.decryptedMessages.where('roomId').equals(roomId).delete()
   } catch {
     // Abaikan
+  }
+}
+
+export async function clearAllLocalData() {
+  try {
+    await Promise.all([localDb.decryptedMessages.clear(), localDb.identityKeys.clear()])
+  } catch {
+    // Abaikan jika IndexedDB tidak tersedia
+  }
+}
+
+export async function purgeForeignAccountLocalData(activeUserId: string) {
+  try {
+    const storedKeys = await localDb.identityKeys.toArray()
+    const foreignUserIds = storedKeys
+      .map((entry) => entry.userId)
+      .filter((uid) => uid !== activeUserId)
+
+    if (foreignUserIds.length > 0) {
+      await Promise.all([
+        localDb.identityKeys.bulkDelete(foreignUserIds),
+        localDb.decryptedMessages.clear(),
+      ])
+    }
+  } catch {
+    // Abaikan jika IndexedDB tidak tersedia
   }
 }

@@ -5,6 +5,35 @@ import { authService } from './service';
 
 export const WS_TOKEN_TTL_MS = 5 * 60 * 1000;
 const WS_TOKEN_DOMAIN = 'chatify:ws-token:v1';
+const SESSION_PUBLIC_ID_DOMAIN = 'chatify:session-public-id:v1';
+
+/**
+ * Menghasilkan identifier sesi publik satu arah (32 hex) agar `sessionId` mentah
+ * pada cookie `httpOnly` tidak pernah diekspos ke respons JSON maupun frontend.
+ */
+export function toPublicSessionId(
+    sessionId: string,
+    secret: string = config.COOKIE_SECRET
+): string {
+    return createHmac('sha256', secret)
+        .update(`${SESSION_PUBLIC_ID_DOMAIN}:${sessionId}`)
+        .digest('hex')
+        .slice(0, 32);
+}
+
+export function matchesPublicSessionId(
+    sessionId: string,
+    candidatePublicId: string,
+    secret: string = config.COOKIE_SECRET
+): boolean {
+    if (!/^[a-f0-9]{32}$/i.test(candidatePublicId)) {
+        return false;
+    }
+    const expected = Buffer.from(toPublicSessionId(sessionId, secret), 'hex');
+    const provided = Buffer.from(candidatePublicId.toLowerCase(), 'hex');
+    if (expected.length !== provided.length) return false;
+    return timingSafeEqual(expected, provided);
+}
 
 function computeWsTokenSignature(
     sessionId: string,

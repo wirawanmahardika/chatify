@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { db, sessionsTable, usersTable } from '../../infra/db';
 import { authService } from '../auth/service';
+import { toPublicSessionId } from '../auth/session';
 import { onlineUsers, states } from '../chat/presence';
 import { avatarFilenameParamsSchema } from './model';
 import { profileService } from './service';
@@ -211,6 +213,7 @@ describe('Profile Module', () => {
         );
         const cookieA = loginA.headers.get('set-cookie')!;
         const loginAJson = await loginA.json();
+        expect(loginAJson.sessionId).toBeUndefined();
 
         const loginB = await app.handle(
             new Request('http://localhost/api/auth/login', {
@@ -224,8 +227,29 @@ describe('Profile Module', () => {
         );
         const cookieB = loginB.headers.get('set-cookie')!;
         const loginBJson = await loginB.json();
+        expect(loginBJson.sessionId).toBeUndefined();
 
-        // Simulasikan koneksi WS aktif pada sesi B
+        const loginC = await app.handle(
+            new Request('http://localhost/api/auth/login', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'TabletApp/3.0',
+                },
+                body: JSON.stringify({ identifier: 'aman_user', password: 'password123' }),
+            })
+        );
+        const cookieC = loginC.headers.get('set-cookie')!;
+
+        const dbSessions = await db
+            .select()
+            .from(sessionsTable)
+            .where(eq(sessionsTable.userId, user.id));
+        const rawSessionB = dbSessions.find((s) => s.userAgent === 'MobileApp/2.0')!;
+        const rawSessionC = dbSessions.find((s) => s.userAgent === 'TabletApp/3.0')!;
+        const rawSessionIds = new Set(dbSessions.map((s) => s.id));
+
+        // Simulasikan koneksi WS aktif pada sesi B dan sesi C
         const sentToB: string[] = [];
         let closedB = false;
         states.set('ws-b', {
@@ -236,10 +260,23 @@ describe('Profile Module', () => {
                 },
             },
             user,
-            sessionId: loginBJson.sessionId,
+            sessionId: rawSessionB.id,
             subscribedRooms: new Set(),
         });
-        onlineUsers.set(user.id, new Set(['ws-b']));
+        const sentToC: string[] = [];
+        let closedC = false;
+        states.set('ws-c', {
+            ws: {
+                send: (data: string) => sentToC.push(data),
+                close: () => {
+                    closedC = true;
+                },
+            },
+            user,
+            sessionId: rawSessionC.id,
+            subscribedRooms: new Set(),
+        });
+        onlineUsers.set(user.id, new Set(['ws-b', 'ws-c']));
 
         const sessionsRes = await app.handle(
             new Request('http://localhost/api/profile/sessions', {
@@ -248,8 +285,55 @@ describe('Profile Module', () => {
         );
         expect(sessionsRes.status).toBe(200);
         const sessionsJson = await sessionsRes.json();
-        expect(sessionsJson.sessions).toHaveLength(2);
-        expect(sessionsJson.currentSessionId).toBe(loginAJson.sessionId);
+        expect(sessionsJson.sessions).toHaveLength(3);
+        expect(sessionsJson.currentSessionId).toBeUndefined();
+        for (const s of sessionsJson.sessions) {
+            expect(s.id).toMatch(/^[a-f0-9]{32}$/);
+            expect(rawSessionIds.has(s.id)).toBe(false);
+        }
+
+        // Menolak pencabutan memakai raw 64-hex sessionId
+        const rawRevokeRes = await app.handle(
+            new Request(`http://localhost/api/profile/sessions/${rawSessionC.id}`, {
+                method: 'DELETE',
+                headers: { Cookie: cookieA },
+            })
+        );
+        expect(rawRevokeRes.status).toBe(422);
+        expect((await rawRevokeRes.json()).error).toContain('ID sesi tidak valid');
+
+        // Menolak pencabutan sesi saat ini memakai publicId-nya
+        const currentPublic = sessionsJson.sessions.find(
+            (s: { isCurrent: boolean }) => s.isCurrent
+        );
+        const selfRevokeRes = await app.handle(
+            new Request(`http://localhost/api/profile/sessions/${currentPublic.id}`, {
+                method: 'DELETE',
+                headers: { Cookie: cookieA },
+            })
+        );
+        expect(selfRevokeRes.status).toBe(400);
+
+        // Cabut sesi C memakai publicId -> sesi C dihapus dan WS C diputus
+        const revokeCRes = await app.handle(
+            new Request(
+                `http://localhost/api/profile/sessions/${toPublicSessionId(rawSessionC.id)}`,
+                {
+                    method: 'DELETE',
+                    headers: { Cookie: cookieA },
+                }
+            )
+        );
+        expect(revokeCRes.status).toBe(200);
+        expect(closedC).toBe(true);
+        expect(sentToC.some((m) => m.includes('session:revoked'))).toBe(true);
+        expect(states.has('ws-c')).toBe(false);
+        const meWithC = await app.handle(
+            new Request('http://localhost/api/auth/me', {
+                headers: { Cookie: cookieC },
+            })
+        );
+        expect(meWithC.status).toBe(401);
 
         // Ubah kata sandi dari sesi A -> sesi B dicabut dan socket WS B ditutup paksa
         const passRes = await app.handle(

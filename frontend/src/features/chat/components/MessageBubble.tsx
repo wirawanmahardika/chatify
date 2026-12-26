@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { e2eeEngine, isE2EECiphertext } from '../../../lib/crypto/e2ee'
-import { cacheDecryptedMessage } from '../../../lib/db'
+import { cacheDecryptedMessage, removeDecryptedMessage } from '../../../lib/db'
 import { ALLOWED_REACTIONS, type ChatMessage, type ReactionEmoji } from '../../../lib/types'
 import { useUiStore } from '../../../shared/stores/uiStore'
 import { formatMessageTime, getDisplayName } from '../../../shared/utils/format'
@@ -86,7 +86,13 @@ export function MessageBubble({
 
   // Dekripsi teks / nama file pesan + cache ke Dexie untuk pencarian lokal
   useEffect(() => {
-    if (isDeleted || message.plaintextPreview) return
+    if (isDeleted) {
+      if (message.id > 0) {
+        void removeDecryptedMessage(message.id)
+      }
+      return
+    }
+    if (message.plaintextPreview) return
 
     if (!needsTextDecrypt) {
       if (message.id > 0 && message.type === 'text') {

@@ -160,6 +160,7 @@ describe('Auth Module', () => {
             expect(regJson.user.email).toBe('rina@example.com');
             expect(regJson.user.displayName).toBe('Rina Sari');
             expect(regJson.user.passwordHash).toBeUndefined();
+            expect(regJson.sessionId).toBeUndefined();
             expect(typeof regJson.wsToken).toBe('string');
 
             const regCookie = registerRes.headers.get('set-cookie') ?? '';
@@ -175,6 +176,7 @@ describe('Auth Module', () => {
             expect(meRes.status).toBe(200);
             const meJson = await meRes.json();
             expect(meJson.user.email).toBe('rina@example.com');
+            expect(meJson.sessionId).toBeUndefined();
 
             const loginRes = await app.handle(
                 new Request('http://localhost/api/auth/login', {
@@ -189,6 +191,7 @@ describe('Auth Module', () => {
             expect(loginRes.status).toBe(200);
             const loginJson = await loginRes.json();
             expect(loginJson.user.username).toBe('rina_user');
+            expect(loginJson.sessionId).toBeUndefined();
         });
 
         it('POST /api/auth/logout menghapus sesi dan CSP ketat tanpa unsafe-eval / unsafe-inline', async () => {
@@ -243,16 +246,29 @@ describe('Auth Module', () => {
             expect(meAfterLogout.status).toBe(401);
         });
 
-        it('getClientIp hanya memercayai X-Forwarded-For saat trustProxy aktif', () => {
+        it('getClientIp memakai IP soket saat trustProxy nonaktif, menormalkan IPv4-mapped IPv6, dan hanya memercayai X-Forwarded-For saat trustProxy aktif', () => {
             const req = new Request('http://localhost/api/auth/login', {
                 headers: { 'x-forwarded-for': '203.0.113.5, 10.0.0.1' },
             });
+            const mockServer = {
+                requestIP: () => ({ address: '::ffff:192.168.1.42' }),
+            };
+
             expect(getClientIp(req, false)).toBe('local');
-            expect(getClientIp(req, true)).toBe('203.0.113.5');
+            expect(getClientIp(req, false, mockServer)).toBe('192.168.1.42');
+            expect(getClientIp(req, true, mockServer)).toBe('203.0.113.5');
+
+            const reqNoProxyHeader = new Request('http://localhost/api/auth/login');
+            expect(getClientIp(reqNoProxyHeader, true, mockServer)).toBe('192.168.1.42');
         });
 
-        it('RateLimiter membatasi percobaan berlebih dan reset setelah jendela waktu habis', () => {
-            const limiter = new RateLimiter({ windowMs: 1000, max: 2, skipInTest: false });
+        it('RateLimiter membatasi percobaan berlebih, membatasi ukuran Map, dan tidak menggusur bucket terblokir', () => {
+            const limiter = new RateLimiter({
+                windowMs: 1000,
+                max: 2,
+                skipInTest: false,
+                maxBuckets: 3,
+            });
             expect(limiter.check('ip:1', 1000).allowed).toBe(true);
             expect(limiter.check('ip:1', 1100).allowed).toBe(true);
 
@@ -260,6 +276,22 @@ describe('Auth Module', () => {
             expect(blocked.allowed).toBe(false);
             expect(blocked.retryAfterSeconds).toBe(1);
 
+            // Banjiri dengan IP baru (1 hit tiap IP): ukuran Map tidak boleh melebihi maxBuckets
+            // dan ip:1 yang sudah terblokir tidak boleh tergusur
+            expect(limiter.check('ip:2', 1250).allowed).toBe(true);
+            expect(limiter.check('ip:3', 1300).allowed).toBe(true);
+            expect(limiter.check('ip:4', 1350).allowed).toBe(true);
+            expect(limiter.check('ip:5', 1400).allowed).toBe(true);
+            expect(limiter.size).toBe(3);
+            expect(limiter.check('ip:1', 1450).allowed).toBe(false);
+
+            // Jika seluruh bucket terblokir penuh, key baru harus ditolak (fail-closed) tanpa menambah ukuran Map
+            expect(limiter.check('ip:4', 1500).allowed).toBe(true);
+            expect(limiter.check('ip:5', 1550).allowed).toBe(true);
+            expect(limiter.check('ip:overflow', 1600).allowed).toBe(false);
+            expect(limiter.size).toBe(3);
+
+            // Setelah window habis, bucket kedaluwarsa dibersihkan dan diizinkan kembali
             expect(limiter.check('ip:1', 2100).allowed).toBe(true);
         });
     });

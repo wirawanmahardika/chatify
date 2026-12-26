@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
 import { authApi, roomsApi } from '../lib/api'
 import { e2eeEngine } from '../lib/crypto/e2ee'
+import { clearAllLocalData } from '../lib/db'
 import { type WsConnectionStatus, wsClient } from '../lib/ws'
 import { Avatar } from '../shared/components/Avatar'
 import { useUiStore } from '../shared/stores/uiStore'
@@ -24,6 +25,7 @@ export function AppShell() {
   const theme = useUiStore((s) => s.theme)
   const toggleTheme = useUiStore((s) => s.toggleTheme)
   const pushToast = useUiStore((s) => s.pushToast)
+  const clearSessionState = useUiStore((s) => s.clearSessionState)
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>(wsClient.getStatus())
 
   const user = session?.user
@@ -45,9 +47,11 @@ export function AppShell() {
 
   const logoutMutation = useMutation({
     mutationFn: () => authApi.logout(),
-    onSettled: () => {
+    onSettled: async () => {
       wsClient.disconnect()
       e2eeEngine.clearMemoryCache()
+      await clearAllLocalData()
+      clearSessionState()
       queryClient.setQueryData(['auth', 'me'], null)
       queryClient.clear()
       pushToast('info', 'Anda telah keluar')

@@ -148,8 +148,7 @@ export const profileApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
-  listSessions: () =>
-    apiFetch<{ sessions: SessionInfo[]; currentSessionId: string }>('/api/profile/sessions'),
+  listSessions: () => apiFetch<{ sessions: SessionInfo[] }>('/api/profile/sessions'),
   revokeSession: (sessionId: string) =>
     apiFetch<{ ok: boolean; sessions: SessionInfo[] }>(`/api/profile/sessions/${sessionId}`, {
       method: 'DELETE',

@@ -19,7 +19,6 @@ export interface AuthUser {
 
 export interface AuthSessionResponse {
   user: AuthUser
-  sessionId: string
   wsToken: string
 }
 

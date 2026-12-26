@@ -17,7 +17,6 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
         }
         return {
             user: toAuthUser(user),
-            sessionId,
             wsToken: createWsToken(sessionId, user.id),
         };
     })
@@ -32,8 +31,9 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
     })
     .post(
         '/login',
-        async ({ body, request, set, cookie: { session } }) => {
-            const limit = authRateLimiter.check(`login:${getClientIp(request)}`);
+        async ({ body, request, server, set, cookie: { session } }) => {
+            const clientIp = getClientIp(request, config.TRUST_PROXY, server);
+            const limit = authRateLimiter.check(`login:${clientIp}`);
             if (!limit.allowed) {
                 set.status = 429;
                 set.headers['Retry-After'] = String(limit.retryAfterSeconds);
@@ -45,7 +45,7 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
             try {
                 const { session: newSession, user } = await authService.login(body, {
                     userAgent: request.headers.get('user-agent'),
-                    ipAddress: getClientIp(request),
+                    ipAddress: clientIp,
                 });
 
                 session.set({
@@ -59,7 +59,6 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
 
                 return {
                     user: toAuthUser(user),
-                    sessionId: newSession.id,
                     wsToken: createWsToken(newSession.id, user.id),
                 };
             } catch (error) {
@@ -84,8 +83,9 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
     )
     .post(
         '/register',
-        async ({ request, set, body, cookie: { session } }) => {
-            const limit = authRateLimiter.check(`register:${getClientIp(request)}`);
+        async ({ request, server, set, body, cookie: { session } }) => {
+            const clientIp = getClientIp(request, config.TRUST_PROXY, server);
+            const limit = authRateLimiter.check(`register:${clientIp}`);
             if (!limit.allowed) {
                 set.status = 429;
                 set.headers['Retry-After'] = String(limit.retryAfterSeconds);
@@ -98,7 +98,7 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
                 const user = await authService.register(body);
                 const newSession = await authService.createSession(user.id, {
                     userAgent: request.headers.get('user-agent'),
-                    ipAddress: getClientIp(request),
+                    ipAddress: clientIp,
                 });
 
                 session.set({
@@ -113,7 +113,6 @@ export const authRoutes = new Elysia({ prefix: '/api/auth' })
                 set.status = 201;
                 return {
                     user: toAuthUser(user),
-                    sessionId: newSession.id,
                     wsToken: createWsToken(newSession.id, user.id),
                 };
             } catch (error) {

@@ -3,6 +3,7 @@ import { db, sessionsTable, usersTable } from '../../infra/db';
 import { logger } from '../../infra/logger';
 import { generateFriendCode } from '../../shared/idGenerator';
 import type { Session, User } from '../auth/model';
+import { matchesPublicSessionId } from '../auth/session';
 import type { ChangePasswordBody, UpdateProfileBody } from './model';
 
 export class ProfileError extends Error {
@@ -149,17 +150,32 @@ export class ProfileService {
             .orderBy(desc(sessionsTable.lastActiveAt));
     }
 
-    async revokeSession(userId: string, targetSessionId: string): Promise<boolean> {
+    async revokeSessionByPublicId(
+        userId: string,
+        targetPublicSessionId: string
+    ): Promise<string | null> {
+        const userSessions = await db
+            .select({ id: sessionsTable.id })
+            .from(sessionsTable)
+            .where(eq(sessionsTable.userId, userId));
+
+        const matched = userSessions.find((s) =>
+            matchesPublicSessionId(s.id, targetPublicSessionId)
+        );
+        if (!matched) {
+            return null;
+        }
+
         const deleted = await db
             .delete(sessionsTable)
-            .where(and(eq(sessionsTable.id, targetSessionId), eq(sessionsTable.userId, userId)))
+            .where(and(eq(sessionsTable.id, matched.id), eq(sessionsTable.userId, userId)))
             .returning({ id: sessionsTable.id });
 
         if (deleted.length > 0) {
             logger.info('Sesi perangkat dicabut', { module: 'profile', userId });
-            return true;
+            return deleted[0].id;
         }
-        return false;
+        return null;
     }
 
     async revokeOtherSessions(userId: string, currentSessionId: string): Promise<number> {
