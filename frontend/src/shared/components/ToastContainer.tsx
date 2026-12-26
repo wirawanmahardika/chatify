@@ -8,16 +8,25 @@ export function ToastContainer() {
   if (toasts.length === 0) return null
 
   return (
-    <div className="toast toast-end toast-bottom z-50 gap-2 p-4">
+    <div className="toast toast-end toast-bottom z-50 gap-2.5 p-4">
       {toasts.map((toast) => {
-        const alertClass =
+        const iconStyle =
           toast.type === 'success'
-            ? 'alert-success'
+            ? 'bg-success/15 text-success'
             : toast.type === 'error'
-              ? 'alert-error'
+              ? 'bg-error/15 text-error'
               : toast.type === 'warning'
-                ? 'alert-warning'
-                : 'alert-info'
+                ? 'bg-warning/20 text-warning'
+                : 'bg-info/15 text-info'
+
+        const borderAccent =
+          toast.type === 'success'
+            ? 'border-success/30'
+            : toast.type === 'error'
+              ? 'border-error/30'
+              : toast.type === 'warning'
+                ? 'border-warning/35'
+                : 'border-info/30'
 
         const Icon =
           toast.type === 'success'
@@ -31,14 +40,17 @@ export function ToastContainer() {
         return (
           <div
             key={toast.id}
-            className={`alert ${alertClass} flex max-w-sm items-center gap-2.5 py-2.5 text-sm shadow-lg`}
+            role="status"
+            className={`animate-toast-in flex max-w-sm items-center gap-3 rounded-2xl border ${borderAccent} bg-base-100/95 px-3.5 py-3 text-sm text-base-content shadow-xl backdrop-blur-md`}
           >
-            <Icon className="size-4 shrink-0" />
-            <span className="wrap-break-word">{toast.message}</span>
+            <span className={`flex size-8 shrink-0 items-center justify-center rounded-xl ${iconStyle}`}>
+              <Icon className="size-4" />
+            </span>
+            <span className="grow font-medium leading-snug wrap-break-word">{toast.message}</span>
             <button
               type="button"
               onClick={() => dismissToast(toast.id)}
-              className="btn btn-ghost btn-xs btn-circle ml-auto"
+              className="btn btn-ghost btn-xs btn-circle shrink-0 text-base-content/50 hover:text-base-content"
               aria-label="Tutup notifikasi"
             >
               <X className="size-3.5" />

@@ -7,6 +7,7 @@ import {
   Paperclip,
   Search,
   SendHorizontal,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react'
@@ -28,6 +29,7 @@ import { GroupMembersModal } from './GroupModals'
 import { MessageBubble } from './MessageBubble'
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+const GROUP_WINDOW_MS = 5 * 60 * 1000
 const ALLOWED_UPLOAD_MIMES = new Set([
   'image/jpeg',
   'image/png',
@@ -38,6 +40,16 @@ const ALLOWED_UPLOAD_MIMES = new Set([
   'application/zip',
   'application/x-zip-compressed',
 ])
+
+function isSameMessageCluster(a: ChatMessage | undefined, b: ChatMessage | undefined): boolean {
+  if (!a || !b) return false
+  if (a.userId !== b.userId) return false
+  if (a.deletedAt || b.deletedAt) return false
+  const dateA = new Date(a.createdAt)
+  const dateB = new Date(b.createdAt)
+  if (dateA.toDateString() !== dateB.toDateString()) return false
+  return Math.abs(dateB.getTime() - dateA.getTime()) <= GROUP_WINDOW_MS
+}
 
 interface ChatPanelProps {
   roomId: string
@@ -92,7 +104,8 @@ export function ChatPanel({
     queryFn: ({ pageParam }) =>
       roomsApi.getMessages(roomId, { beforeId: pageParam, limit: 30 }),
     initialPageParam: undefined as number | undefined,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? (lastPage.nextCursor ?? undefined) : undefined),
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore ? (lastPage.nextCursor ?? undefined) : undefined,
     enabled: Boolean(roomId),
   })
 
@@ -121,7 +134,9 @@ export function ChatPanel({
   // Auto-scroll ke bawah saat pindah room atau ada pesan baru di bagian bawah
   useEffect(() => {
     if (allMessages.length > prevMsgCountRef.current) {
-      bottomRef.current?.scrollIntoView({ behavior: prevMsgCountRef.current === 0 ? 'auto' : 'smooth' })
+      bottomRef.current?.scrollIntoView({
+        behavior: prevMsgCountRef.current === 0 ? 'auto' : 'smooth',
+      })
     }
     prevMsgCountRef.current = allMessages.length
   }, [allMessages.length, roomId])
@@ -334,14 +349,14 @@ export function ChatPanel({
   const readUpToMs = room?.readUpTo ? new Date(room.readUpTo).getTime() : null
 
   return (
-    <div className="flex h-full flex-col bg-base-200/40">
+    <div className="flex h-full flex-col bg-base-200">
       {/* Header Obrolan */}
-      <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-base-300 bg-base-100 px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <header className="z-10 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-base-300/80 bg-base-100/90 px-3 shadow-2xs backdrop-blur-md sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="btn btn-ghost btn-sm btn-circle md:hidden"
+            className="flex size-9 items-center justify-center rounded-xl text-base-content/75 transition hover:bg-base-200 md:hidden"
             aria-label="Kembali ke daftar obrolan"
           >
             <ArrowLeft className="size-5" />
@@ -354,10 +369,10 @@ export function ChatPanel({
             online={room?.type === 'direct' ? room.isOpponentOnline : undefined}
           />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h2 className="truncate text-sm font-bold sm:text-base">{roomTitle}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="truncate text-sm font-bold tracking-tight sm:text-base">{roomTitle}</h2>
               <span
-                className="badge badge-success badge-soft badge-xs gap-0.5"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success"
                 title="Pesan dienkripsi ujung-ke-ujung"
               >
                 <Lock className="size-2.5" />
@@ -367,10 +382,10 @@ export function ChatPanel({
             <p
               className={`truncate text-xs ${
                 typingList.length > 0
-                  ? 'font-medium text-primary'
+                  ? 'font-semibold text-primary'
                   : room?.isOpponentOnline
-                    ? 'text-success'
-                    : 'text-base-content/60'
+                    ? 'font-medium text-success'
+                    : 'text-base-content/55'
               }`}
             >
               {subtitle}
@@ -382,27 +397,35 @@ export function ChatPanel({
           <button
             type="button"
             onClick={() => setShowSearch((v) => !v)}
-            className={`btn btn-ghost btn-sm btn-circle ${showSearch ? 'bg-base-200 text-primary' : ''}`}
+            className={`flex size-9 items-center justify-center rounded-xl transition ${
+              showSearch
+                ? 'bg-primary/14 text-primary'
+                : 'text-base-content/70 hover:bg-base-200 hover:text-base-content'
+            }`}
             title="Cari pesan (mendukung pesan terenkripsi)"
           >
-            <Search className="size-4" />
+            <Search className="size-4.5" />
           </button>
           <button
             type="button"
             onClick={() => muteMutation.mutate()}
-            className="btn btn-ghost btn-sm btn-circle"
+            className={`flex size-9 items-center justify-center rounded-xl transition ${
+              room?.isMuted
+                ? 'bg-warning/15 text-warning'
+                : 'text-base-content/70 hover:bg-base-200 hover:text-base-content'
+            }`}
             title={room?.isMuted ? 'Aktifkan notifikasi' : 'Bisukan notifikasi'}
           >
-            {room?.isMuted ? <BellOff className="size-4 text-warning" /> : <Bell className="size-4" />}
+            {room?.isMuted ? <BellOff className="size-4.5" /> : <Bell className="size-4.5" />}
           </button>
           {room?.type === 'group' && (
             <button
               type="button"
               onClick={() => setShowGroupModal(true)}
-              className="btn btn-ghost btn-sm btn-circle"
+              className="flex size-9 items-center justify-center rounded-xl text-base-content/70 transition hover:bg-base-200 hover:text-base-content"
               title="Info & Anggota Grup"
             >
-              <Users className="size-4" />
+              <Users className="size-4.5" />
             </button>
           )}
         </div>
@@ -410,71 +433,82 @@ export function ChatPanel({
 
       {/* Panel Pencarian Lokal (mendukung pesan terenkripsi!) */}
       {showSearch && (
-        <div className="border-b border-base-300 bg-base-100/95 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari pesan terenkripsi yang sudah dimuat di perangkat ini..."
-              className="input input-bordered input-sm grow"
-              autoFocus
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setShowSearch(false)
-                setSearchTerm('')
-              }}
-              className="btn btn-ghost btn-sm btn-circle"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-          {searchTerm.trim().length >= 2 && (
-            <div className="mt-2 max-h-44 divide-y divide-base-200 overflow-y-auto rounded-lg border border-base-200">
-              {searchResults.length === 0 ? (
-                <p className="p-3 text-xs text-base-content/60">
-                  Tidak ada pesan cocok dalam cache lokal ruang ini.
-                </p>
-              ) : (
-                searchResults.map((res) => (
-                  <button
-                    key={res.id}
-                    type="button"
-                    onClick={() => {
-                      setHighlightedMsgId(res.id)
-                      document
-                        .getElementById(`msg-${res.id}`)
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                      setTimeout(() => setHighlightedMsgId(null), 2500)
-                    }}
-                    className="flex w-full flex-col gap-0.5 px-3 py-2 text-left text-xs hover:bg-base-200"
-                  >
-                    <div className="flex justify-between text-base-content/60">
-                      <span className="font-semibold text-base-content">@{res.username}</span>
-                      <span>{formatMessageTime(res.createdAt)}</span>
-                    </div>
-                    <p className="truncate">{res.plaintext}</p>
-                  </button>
-                ))
-              )}
+        <div className="animate-fade-up border-b border-base-300/80 bg-base-100/95 px-4 py-3 shadow-xs backdrop-blur-md">
+          <div className="mx-auto max-w-4xl">
+            <div className="flex items-center gap-2">
+              <div className="flex h-10 grow items-center gap-2 rounded-xl border border-base-300 bg-base-200/60 px-3 focus-within:border-primary focus-within:bg-base-100">
+                <Search className="size-4 shrink-0 text-base-content/45" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Cari pesan terenkripsi yang sudah dimuat di perangkat ini..."
+                  className="grow bg-transparent text-sm outline-none"
+                  autoFocus
+                />
+                {searchTerm.trim().length >= 2 && (
+                  <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                    {searchResults.length} hasil
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSearch(false)
+                  setSearchTerm('')
+                }}
+                className="flex size-9 items-center justify-center rounded-xl text-base-content/65 hover:bg-base-200"
+                aria-label="Tutup pencarian"
+              >
+                <X className="size-4" />
+              </button>
             </div>
-          )}
+            {searchTerm.trim().length >= 2 && (
+              <div className="mt-2.5 max-h-48 divide-y divide-base-200 overflow-y-auto rounded-xl border border-base-300/80 bg-base-100">
+                {searchResults.length === 0 ? (
+                  <p className="p-3.5 text-center text-xs text-base-content/55">
+                    Tidak ada pesan cocok dalam cache lokal ruang ini.
+                  </p>
+                ) : (
+                  searchResults.map((res) => (
+                    <button
+                      key={res.id}
+                      type="button"
+                      onClick={() => {
+                        setHighlightedMsgId(res.id)
+                        document
+                          .getElementById(`msg-${res.id}`)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                        setTimeout(() => setHighlightedMsgId(null), 2500)
+                      }}
+                      className="flex w-full flex-col gap-0.5 px-3.5 py-2.5 text-left text-xs transition hover:bg-primary/8"
+                    >
+                      <div className="flex justify-between text-base-content/55">
+                        <span className="font-semibold text-primary">@{res.username}</span>
+                        <span>{formatMessageTime(res.createdAt)}</span>
+                      </div>
+                      <p className="truncate text-base-content/85">{res.plaintext}</p>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* Daftar Pesan */}
-      <div className="chat-canvas-pattern flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+      <div className="chat-canvas-pattern flex-1 overflow-y-auto px-3 py-5 sm:px-6">
         {messagesQuery.hasNextPage && (
-          <div className="mb-4 flex justify-center">
+          <div className="mb-5 flex justify-center">
             <button
               type="button"
               disabled={messagesQuery.isFetchingNextPage}
               onClick={() => void messagesQuery.fetchNextPage()}
-              className="btn btn-ghost btn-xs rounded-full border border-base-300 bg-base-100/90"
+              className="rounded-full border border-base-300/80 bg-base-100/90 px-4 py-1.5 text-xs font-semibold text-base-content/75 shadow-xs backdrop-blur-xs transition hover:border-primary/40 hover:text-primary"
             >
-              {messagesQuery.isFetchingNextPage ? 'Memuat...' : 'Muat pesan lebih lama'}
+              {messagesQuery.isFetchingNextPage ? 'Memuat pesan...' : 'Muat pesan lebih lama'}
             </button>
           </div>
         )}
@@ -486,31 +520,39 @@ export function ChatPanel({
         )}
 
         {!messagesQuery.isLoading && allMessages.length === 0 && (
-          <div className="mx-auto my-12 max-w-sm rounded-2xl border border-base-300 bg-base-100/90 p-5 text-center shadow-xs">
-            <Lock className="mx-auto mb-2 size-6 text-success" />
-            <p className="text-sm font-semibold">Obrolan Terenkripsi End-to-End</p>
-            <p className="mt-1 text-xs text-base-content/65">
-              Pesan dan lampiran di ruang ini dienkripsi langsung di perangkat Anda. Mulai percakapan
-              sekarang!
+          <div className="animate-fade-up mx-auto my-12 max-w-sm rounded-3xl border border-base-300/75 bg-base-100/90 p-6 text-center shadow-sm backdrop-blur-xs">
+            <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-success/12 text-success">
+              <ShieldCheck className="size-6" />
+            </div>
+            <p className="text-sm font-bold">Obrolan Terenkripsi End-to-End</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-base-content/65">
+              Pesan dan lampiran di ruang ini dienkripsi langsung di perangkat Anda. Mulai
+              percakapan pertama sekarang!
             </p>
           </div>
         )}
 
-        <div className="mx-auto flex max-w-4xl flex-col gap-2">
+        <div className="mx-auto flex max-w-4xl flex-col">
           {allMessages.map((msg, idx) => {
             const prev = allMessages[idx - 1]
+            const next = allMessages[idx + 1]
             const showDivider =
               !prev || new Date(prev.createdAt).toDateString() !== new Date(msg.createdAt).toDateString()
+            const groupedWithPrev = !showDivider && isSameMessageCluster(prev, msg)
+            const groupedWithNext = isSameMessageCluster(msg, next)
             const isRead =
               msg.userId === currentUserId &&
               readUpToMs !== null &&
               new Date(msg.createdAt).getTime() <= readUpToMs
 
             return (
-              <div key={msg.clientTempId || msg.id} className="flex flex-col gap-2">
+              <div
+                key={msg.clientTempId || msg.id}
+                className={showDivider ? 'mt-1' : groupedWithPrev ? 'mt-1' : 'mt-3'}
+              >
                 {showDivider && (
-                  <div className="my-2 flex justify-center">
-                    <span className="rounded-full border border-base-300 bg-base-100/90 px-3 py-0.5 text-[11px] font-medium text-base-content/70 shadow-2xs">
+                  <div className="my-3.5 flex justify-center">
+                    <span className="rounded-full border border-base-300/80 bg-base-100/90 px-3.5 py-1 text-[11px] font-semibold text-base-content/65 shadow-2xs backdrop-blur-xs">
                       {formatDateDivider(msg.createdAt)}
                     </span>
                   </div>
@@ -522,6 +564,8 @@ export function ChatPanel({
                   canModerate={Boolean(room?.canModerate)}
                   isRead={isRead}
                   isHighlighted={highlightedMsgId === msg.id}
+                  isGroupedWithPrev={groupedWithPrev}
+                  isGroupedWithNext={groupedWithNext}
                   onReply={(m, text) => {
                     setEditTarget(null)
                     setReplyTarget({ message: m, text })
@@ -539,93 +583,110 @@ export function ChatPanel({
               </div>
             )
           })}
+
+          {typingList.length > 0 && (
+            <div className="animate-fade-up mt-3 flex items-center gap-2 self-start rounded-2xl rounded-bl-sm border border-base-300/80 bg-base-100 px-3.5 py-2.5 text-xs text-base-content/65 shadow-2xs">
+              <span className="flex items-center gap-1" aria-hidden="true">
+                <span className="typing-dot size-1.5 rounded-full bg-primary" />
+                <span className="typing-dot size-1.5 rounded-full bg-primary" />
+                <span className="typing-dot size-1.5 rounded-full bg-primary" />
+              </span>
+              <span>{typingList.map((t) => t.name).join(', ')} mengetik</span>
+            </div>
+          )}
+
           <div ref={bottomRef} />
         </div>
       </div>
 
       {/* Indikator progres unggah */}
       {uploadProgress !== null && (
-        <div className="border-t border-base-300 bg-base-100 px-4 py-2">
-          <div className="flex items-center justify-between text-xs text-base-content/70">
-            <span>Mengenkripsi & mengunggah lampiran...</span>
-            <span>{uploadProgress}%</span>
+        <div className="border-t border-base-300/80 bg-base-100/95 px-4 py-2.5 backdrop-blur-md">
+          <div className="mx-auto max-w-4xl">
+            <div className="flex items-center justify-between text-xs font-medium text-base-content/75">
+              <span>Mengenkripsi & mengunggah lampiran...</span>
+              <span className="font-mono text-primary">{uploadProgress}%</span>
+            </div>
+            <progress className="progress progress-primary mt-1.5 h-1.5 w-full" value={uploadProgress} max={100} />
           </div>
-          <progress className="progress progress-primary mt-1 w-full" value={uploadProgress} max={100} />
         </div>
       )}
 
-      {/* Bar Balas / Edit */}
-      {(replyTarget || editTarget) && (
-        <div className="flex items-center justify-between gap-2 border-t border-base-300 bg-base-100 px-4 py-2 text-xs">
-          <div className="min-w-0 border-l-2 border-primary pl-2.5">
-            <p className="font-semibold text-primary">
-              {editTarget
-                ? 'Mengedit pesan'
-                : `Membalas ${getDisplayName(replyTarget?.message.displayName, replyTarget?.message.username)}`}
-            </p>
-            <p className="truncate text-base-content/70">
-              {editTarget ? editTarget.text : replyTarget?.text}
-            </p>
+      {/* Composer Mengambang */}
+      <footer className="shrink-0 border-t border-base-300/75 bg-base-100/90 px-3 py-3 backdrop-blur-md sm:px-5">
+        <div className="mx-auto max-w-4xl">
+          {/* Bar Balas / Edit */}
+          {(replyTarget || editTarget) && (
+            <div className="animate-fade-up mb-2 flex items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/8 px-3.5 py-2 text-xs">
+              <div className="min-w-0 border-l-2 border-primary pl-2.5">
+                <p className="font-bold text-primary">
+                  {editTarget
+                    ? 'Mengedit pesan'
+                    : `Membalas ${getDisplayName(replyTarget?.message.displayName, replyTarget?.message.username)}`}
+                </p>
+                <p className="truncate text-base-content/75">
+                  {editTarget ? editTarget.text : replyTarget?.text}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyTarget(null)
+                  if (editTarget) {
+                    setEditTarget(null)
+                    setDraft(roomId, '')
+                  }
+                }}
+                className="flex size-6 shrink-0 items-center justify-center rounded-full text-base-content/60 hover:bg-base-100 hover:text-base-content"
+                aria-label="Batal"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-end gap-2 rounded-2xl border border-base-300/90 bg-base-200/55 p-1.5 shadow-2xs transition focus-within:border-primary/55 focus-within:bg-base-100 focus-within:ring-2 focus-within:ring-primary/15">
+            <input
+              ref={fileInputRef}
+              type="file"
+              onChange={handleFileSelected}
+              accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,application/zip"
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadProgress !== null}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex size-9.5 shrink-0 items-center justify-center rounded-xl text-base-content/65 transition hover:bg-base-200 hover:text-primary disabled:opacity-40"
+              title="Kirim gambar atau berkas terenkripsi (maks. 5 MB)"
+            >
+              <Paperclip className="size-4.5" />
+            </button>
+
+            <textarea
+              ref={textareaRef}
+              value={draft}
+              onChange={(e) => handleInputChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Ketik pesan terenkripsi... (Enter kirim, Shift+Enter baris baru)"
+              rows={1}
+              className="max-h-32 min-h-9.5 grow resize-none bg-transparent py-2 text-sm leading-snug outline-none placeholder:text-base-content/45"
+            />
+
+            <button
+              type="button"
+              disabled={!draft.trim() || sending}
+              onClick={() => void handleSend()}
+              className="flex size-9.5 shrink-0 items-center justify-center rounded-xl bg-linear-to-r from-primary to-secondary text-primary-content shadow-sm shadow-primary/25 transition hover:brightness-105 disabled:opacity-40 disabled:shadow-none"
+              aria-label="Kirim pesan"
+            >
+              {sending ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <SendHorizontal className="size-4" />
+              )}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setReplyTarget(null)
-              if (editTarget) {
-                setEditTarget(null)
-                setDraft(roomId, '')
-              }
-            }}
-            className="btn btn-ghost btn-xs btn-circle"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Composer multi-baris */}
-      <footer className="shrink-0 border-t border-base-300 bg-base-100 p-2.5 sm:px-4">
-        <div className="mx-auto flex max-w-4xl items-end gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            onChange={handleFileSelected}
-            accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,application/zip"
-            className="hidden"
-          />
-          <button
-            type="button"
-            disabled={uploadProgress !== null}
-            onClick={() => fileInputRef.current?.click()}
-            className="btn btn-ghost btn-circle btn-sm mb-1"
-            title="Kirim gambar atau berkas terenkripsi (maks. 5 MB)"
-          >
-            <Paperclip className="size-5 text-base-content/70" />
-          </button>
-
-          <textarea
-            ref={textareaRef}
-            value={draft}
-            onChange={(e) => handleInputChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ketik pesan terenkripsi... (Enter kirim, Shift+Enter baris baru)"
-            rows={1}
-            className="textarea textarea-bordered max-h-32 min-h-10.5 grow resize-none py-2.5 text-sm leading-snug"
-          />
-
-          <button
-            type="button"
-            disabled={!draft.trim() || sending}
-            onClick={() => void handleSend()}
-            className="btn btn-primary btn-circle btn-sm mb-1"
-            aria-label="Kirim pesan"
-          >
-            {sending ? (
-              <span className="loading loading-spinner loading-xs" />
-            ) : (
-              <SendHorizontal className="size-4" />
-            )}
-          </button>
         </div>
       </footer>
 

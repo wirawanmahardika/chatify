@@ -3,9 +3,10 @@ import {
   BellOff,
   Lock,
   MessageSquarePlus,
-  MessageSquareText,
   Search,
+  ShieldCheck,
   Users,
+  X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -60,9 +61,9 @@ function RoomListItem({
   let preview = 'Belum ada pesan'
   if (last) {
     if (last.isDeleted) {
-      preview = '🚫 Pesan telah dihapus'
+      preview = 'Pesan telah dihapus'
     } else if (last.type === 'image') {
-      preview = '📷 Gambar'
+      preview = '📷 Gambar terenkripsi'
     } else if (cipherToDecrypt) {
       const resolved = decrypted?.cipher === cipherToDecrypt ? decrypted.text : null
       preview = resolved
@@ -75,14 +76,22 @@ function RoomListItem({
     }
   }
 
+  const hasUnread = room.unreadCount > 0
+
   return (
     <button
       type="button"
       onClick={onSelect}
-      className={`flex w-full items-center gap-3 px-3.5 py-3 text-left transition ${
-        active ? 'bg-primary/10' : 'hover:bg-base-200/70'
+      className={`group relative flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-all ${
+        active
+          ? 'bg-primary/12 shadow-2xs ring-1 ring-primary/20'
+          : 'hover:bg-base-200/80'
       }`}
     >
+      {active && (
+        <span className="absolute left-0 h-7 w-1 rounded-r-full bg-primary" aria-hidden="true" />
+      )}
+
       <Avatar
         name={title}
         src={room.opponentAvatarUrl}
@@ -93,26 +102,46 @@ function RoomListItem({
 
       <div className="min-w-0 grow">
         <div className="flex items-center justify-between gap-2">
-          <p className={`truncate text-sm ${active || room.unreadCount > 0 ? 'font-bold' : 'font-semibold'}`}>
+          <p
+            className={`truncate text-sm ${
+              active
+                ? 'font-bold text-primary'
+                : hasUnread
+                  ? 'font-bold text-base-content'
+                  : 'font-semibold text-base-content/90'
+            }`}
+          >
             {title}
           </p>
           {room.lastMessage && (
-            <span className="shrink-0 text-[11px] text-base-content/55">
+            <span
+              className={`shrink-0 text-[11px] ${
+                hasUnread ? 'font-semibold text-primary' : 'text-base-content/50'
+              }`}
+            >
               {formatRoomTime(room.lastMessage.createdAt)}
             </span>
           )}
         </div>
 
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="truncate text-xs text-base-content/65">
+          <p
+            className={`truncate text-xs ${
+              last?.isDeleted
+                ? 'italic text-base-content/45'
+                : hasUnread
+                  ? 'font-medium text-base-content/85'
+                  : 'text-base-content/60'
+            }`}
+          >
             {room.type === 'group' && room.lastMessage && !room.lastMessage.isDeleted
               ? `${room.lastMessage.senderName}: ${preview}`
               : preview}
           </p>
-          <div className="flex shrink-0 items-center gap-1">
-            {room.isMuted && <BellOff className="size-3.5 text-base-content/45" />}
-            {room.unreadCount > 0 && (
-              <span className="badge badge-primary badge-xs min-w-5 font-bold">
+          <div className="flex shrink-0 items-center gap-1.5">
+            {room.isMuted && <BellOff className="size-3.5 text-base-content/40" />}
+            {hasUnread && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-linear-to-r from-primary to-secondary px-1.5 text-[10px] font-bold text-primary-content shadow-xs">
                 {room.unreadCount > 99 ? '99+' : room.unreadCount}
               </span>
             )}
@@ -146,7 +175,8 @@ export function ChatWorkspace() {
     }
   }
 
-  const rooms = (roomsQuery.data?.rooms ?? []).filter((room) => {
+  const allRooms = roomsQuery.data?.rooms ?? []
+  const rooms = allRooms.filter((room) => {
     const q = filter.trim().toLowerCase()
     if (!q) return true
     const title =
@@ -173,17 +203,24 @@ export function ChatWorkspace() {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Kolom Kiri: Daftar Obrolan */}
         <aside
-          className={`flex w-full shrink-0 flex-col border-r border-base-300 bg-base-100 md:w-85 lg:w-95 ${
+          className={`flex w-full shrink-0 flex-col border-r border-base-300/80 bg-base-100 md:w-85 lg:w-95 ${
             activeRoomId ? 'hidden md:flex' : 'flex'
           }`}
         >
-          <div className="flex h-16 shrink-0 items-center justify-between border-b border-base-200 px-4">
-            <h1 className="text-lg font-bold tracking-tight">Obrolan</h1>
+          <div className="flex h-16 shrink-0 items-center justify-between px-4">
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-extrabold tracking-tight">Obrolan</h1>
+              {allRooms.length > 0 && (
+                <span className="rounded-full bg-base-200 px-2 py-0.5 text-[11px] font-semibold text-base-content/65">
+                  {allRooms.length}
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setShowNewDirect(true)}
-                className="btn btn-ghost btn-sm btn-circle"
+                className="flex size-9 items-center justify-center rounded-xl text-base-content/75 transition hover:bg-primary/10 hover:text-primary"
                 title="Obrolan baru"
               >
                 <MessageSquarePlus className="size-4.5" />
@@ -191,7 +228,7 @@ export function ChatWorkspace() {
               <button
                 type="button"
                 onClick={() => setShowNewGroup(true)}
-                className="btn btn-ghost btn-sm btn-circle"
+                className="flex size-9 items-center justify-center rounded-xl text-base-content/75 transition hover:bg-primary/10 hover:text-primary"
                 title="Buat grup baru"
               >
                 <Users className="size-4.5" />
@@ -199,39 +236,66 @@ export function ChatWorkspace() {
             </div>
           </div>
 
-          <div className="p-2.5">
-            <label className="input input-bordered input-sm flex w-full items-center gap-2 rounded-xl bg-base-200/60">
-              <Search className="size-4 text-base-content/50" />
+          <div className="px-3 pb-3">
+            <label className="flex h-10 w-full items-center gap-2 rounded-2xl border border-base-300/80 bg-base-200/70 px-3 text-sm transition focus-within:border-primary/50 focus-within:bg-base-100 focus-within:ring-2 focus-within:ring-primary/15">
+              <Search className="size-4 shrink-0 text-base-content/45" />
               <input
                 type="text"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Cari obrolan atau grup..."
-                className="grow bg-transparent outline-none"
+                className="grow bg-transparent text-sm outline-none placeholder:text-base-content/45"
               />
+              {filter && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('')}
+                  className="text-base-content/45 hover:text-base-content"
+                  aria-label="Hapus pencarian"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
             </label>
           </div>
 
-          <div className="flex-1 divide-y divide-base-200/70 overflow-y-auto">
+          <div className="flex-1 space-y-1 overflow-y-auto px-2 pb-3">
             {roomsQuery.isLoading && (
-              <div className="flex justify-center py-8">
-                <span className="loading loading-spinner loading-md text-primary" />
+              <div className="space-y-2 p-2">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="flex items-center gap-3 rounded-2xl p-2.5">
+                    <div className="skeleton size-11 shrink-0 rounded-full" />
+                    <div className="grow space-y-2">
+                      <div className="skeleton h-3.5 w-2/3 rounded-md" />
+                      <div className="skeleton h-3 w-4/5 rounded-md" />
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 
             {!roomsQuery.isLoading && rooms.length === 0 && (
-              <div className="px-6 py-12 text-center">
-                <p className="text-sm font-medium text-base-content/75">Belum ada obrolan</p>
-                <p className="mt-1 text-xs text-base-content/55">
-                  Klik tombol obrolan baru atau tambahkan teman terlebih dahulu di menu Kontak.
+              <div className="mx-2 mt-6 rounded-2xl border border-dashed border-base-300 bg-base-200/40 px-5 py-10 text-center">
+                <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+                  <MessageSquarePlus className="size-5" />
+                </div>
+                <p className="text-sm font-semibold text-base-content/85">
+                  {filter ? 'Obrolan tidak ditemukan' : 'Belum ada obrolan'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setShowNewDirect(true)}
-                  className="btn btn-primary btn-sm mt-4"
-                >
-                  Mulai Obrolan
-                </button>
+                <p className="mt-1 text-xs leading-relaxed text-base-content/55">
+                  {filter
+                    ? 'Coba kata kunci lain untuk menemukan percakapan.'
+                    : 'Mulai obrolan baru atau tambahkan teman terlebih dahulu di menu Kontak.'}
+                </p>
+                {!filter && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewDirect(true)}
+                    className="btn btn-primary btn-sm mt-4 rounded-xl border-0 bg-linear-to-r from-primary to-secondary shadow-sm"
+                  >
+                    Mulai Obrolan
+                  </button>
+                )}
               </div>
             )}
 
@@ -260,18 +324,52 @@ export function ChatWorkspace() {
             />
           ) : (
             <div className="chat-canvas-pattern flex h-full flex-col items-center justify-center p-8 text-center">
-              <div className="flex size-16 items-center justify-center rounded-3xl bg-primary/15 text-primary shadow-sm">
-                <MessageSquareText className="size-8" />
+              <div className="animate-fade-up max-w-md rounded-3xl border border-base-300/75 bg-base-100/85 p-8 shadow-xl backdrop-blur-md">
+                <div className="relative mx-auto mb-5 flex size-16 items-center justify-center">
+                  <span
+                    className="absolute inset-0 rounded-3xl bg-primary/20 blur-xl"
+                    aria-hidden="true"
+                  />
+                  <img
+                    src="/favicon.svg"
+                    alt="Chatify"
+                    className="relative size-16 rounded-2xl shadow-lg"
+                  />
+                </div>
+                <h2 className="text-2xl font-extrabold tracking-tight">Chatify Web</h2>
+                <p className="mt-2 text-sm leading-relaxed text-base-content/65">
+                  Pilih percakapan di sisi kiri atau mulai obrolan baru bersama teman & tim tanpa
+                  perlu membagikan nomor handphone.
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewDirect(true)}
+                    className="btn btn-primary btn-sm gap-2 rounded-xl border-0 bg-linear-to-r from-primary to-secondary px-4 shadow-md shadow-primary/20"
+                  >
+                    <MessageSquarePlus className="size-4" />
+                    Obrolan Baru
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewGroup(true)}
+                    className="btn btn-outline btn-sm gap-2 rounded-xl border-base-300 px-4 hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                  >
+                    <Users className="size-4" />
+                    Buat Grup
+                  </button>
+                </div>
+
+                <div className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-success/25 bg-success/10 px-3.5 py-1.5 text-xs font-medium text-success">
+                  <ShieldCheck className="size-3.5" />
+                  Dilindungi Enkripsi End-to-End (E2EE)
+                </div>
               </div>
-              <h2 className="mt-4 text-xl font-bold">Chatify Web</h2>
-              <p className="mt-2 max-w-md text-sm text-base-content/65">
-                Pilih percakapan di sebelah kiri atau mulai obrolan baru bersama teman tanpa perlu
-                membagikan nomor handphone.
+              <p className="mt-5 inline-flex items-center gap-1.5 text-xs text-base-content/50">
+                <Lock className="size-3" />
+                Pesan pribadi Anda hanya bisa dibaca oleh Anda dan penerima
               </p>
-              <div className="mt-6 flex items-center gap-1.5 rounded-full border border-base-300 bg-base-100/90 px-3.5 py-1.5 text-xs text-base-content/70">
-                <Lock className="size-3.5 text-success" />
-                Dilindungi enkripsi End-to-End (E2EE)
-              </div>
             </div>
           )}
         </section>

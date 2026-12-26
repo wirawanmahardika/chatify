@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AtSign, Eye, EyeOff, Lock, Mail, MessageSquareText, User } from 'lucide-react'
+import { AlertCircle, ArrowRight, AtSign, Eye, EyeOff, Lock, Mail, User } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ApiError, authApi } from '../../lib/api'
+import { AuthLayout } from './AuthShowcase'
 
 export function RegisterPage() {
   const navigate = useNavigate()
@@ -42,126 +43,125 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-base-200 p-4">
-      <div className="card w-full max-w-md border border-base-300 bg-base-100 shadow-xl">
-        <div className="card-body gap-5 p-6 sm:p-8">
-          <div className="flex flex-col items-center gap-2 text-center">
-            <div className="flex size-12 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <MessageSquareText className="size-6" />
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight">Buat Akun Chatify</h1>
-            <p className="text-sm text-base-content/65">
-              Cukup pakai email dan username — tanpa nomor handphone
-            </p>
+    <AuthLayout>
+      <div className="mx-auto w-full max-w-sm">
+        <div className="mb-6">
+          <span className="badge badge-secondary badge-soft badge-sm mb-2.5 font-semibold">
+            Daftar Gratis
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Buat Akun Chatify</h1>
+          <p className="mt-1.5 text-sm text-base-content/65">
+            Cukup pakai email dan username — tanpa nomor handphone.
+          </p>
+        </div>
+
+        {errorMsg && (
+          <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-error/30 bg-error/10 px-3.5 py-3 text-sm text-error">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
+        )}
 
-          {errorMsg && (
-            <div className="alert alert-error py-2.5 text-sm">
-              <span>{errorMsg}</span>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-base-content/75">Email</span>
+            <div className="input input-bordered flex h-11 w-full items-center gap-2.5 rounded-xl bg-base-200/50 transition focus-within:border-primary focus-within:bg-base-100 focus-within:ring-2 focus-within:ring-primary/20">
+              <Mail className="size-4 shrink-0 text-base-content/45" />
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nama@email.com"
+                autoComplete="email"
+                className="grow bg-transparent text-sm outline-none"
+                required
+              />
             </div>
-          )}
+          </label>
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+          <div className="grid gap-3.5 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
-                Email
-              </span>
-              <div className="input input-bordered flex w-full items-center gap-2">
-                <Mail className="size-4 text-base-content/50" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@email.com"
-                  autoComplete="email"
-                  className="grow bg-transparent outline-none"
-                  required
-                />
-              </div>
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
-                Username
-              </span>
-              <div className="input input-bordered flex w-full items-center gap-2">
-                <AtSign className="size-4 text-base-content/50" />
+              <span className="text-xs font-semibold text-base-content/75">Username</span>
+              <div className="input input-bordered flex h-11 w-full items-center gap-2 rounded-xl bg-base-200/50 transition focus-within:border-primary focus-within:bg-base-100 focus-within:ring-2 focus-within:ring-primary/20">
+                <AtSign className="size-4 shrink-0 text-base-content/45" />
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="huruf, angka, garis bawah"
+                  placeholder="budi_s"
                   autoComplete="username"
                   minLength={3}
                   maxLength={30}
-                  className="grow bg-transparent outline-none"
+                  className="min-w-0 grow bg-transparent text-sm outline-none"
                   required
                 />
               </div>
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
-                Nama Tampilan (Opsional)
-              </span>
-              <div className="input input-bordered flex w-full items-center gap-2">
-                <User className="size-4 text-base-content/50" />
+              <span className="text-xs font-semibold text-base-content/75">Nama Tampilan</span>
+              <div className="input input-bordered flex h-11 w-full items-center gap-2 rounded-xl bg-base-200/50 transition focus-within:border-primary focus-within:bg-base-100 focus-within:ring-2 focus-within:ring-primary/20">
+                <User className="size-4 shrink-0 text-base-content/45" />
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Contoh: Budi Santoso"
+                  placeholder="Opsional"
                   maxLength={50}
-                  className="grow bg-transparent outline-none"
+                  className="min-w-0 grow bg-transparent text-sm outline-none"
                 />
               </div>
             </label>
+          </div>
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wide text-base-content/70">
-                Kata Sandi
-              </span>
-              <div className="input input-bordered flex w-full items-center gap-2">
-                <Lock className="size-4 text-base-content/50" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimal 8 karakter"
-                  autoComplete="new-password"
-                  minLength={8}
-                  className="grow bg-transparent outline-none"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="btn btn-ghost btn-xs btn-circle"
-                  aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-            </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-base-content/75">Kata Sandi</span>
+            <div className="input input-bordered flex h-11 w-full items-center gap-2.5 rounded-xl bg-base-200/50 transition focus-within:border-primary focus-within:bg-base-100 focus-within:ring-2 focus-within:ring-primary/20">
+              <Lock className="size-4 shrink-0 text-base-content/45" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimal 8 karakter"
+                autoComplete="new-password"
+                minLength={8}
+                className="grow bg-transparent text-sm outline-none"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="btn btn-ghost btn-xs btn-circle text-base-content/55 hover:text-base-content"
+                aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+          </label>
 
-            <button
-              type="submit"
-              disabled={registerMutation.isPending}
-              className="btn btn-primary mt-1 w-full"
-            >
-              {registerMutation.isPending && <span className="loading loading-spinner loading-sm" />}
-              Daftar Sekarang
-            </button>
-          </form>
+          <button
+            type="submit"
+            disabled={registerMutation.isPending}
+            className="btn btn-primary mt-2 h-11.5 w-full gap-2 rounded-xl border-0 bg-linear-to-r from-primary to-secondary font-semibold shadow-md shadow-primary/20 transition hover:brightness-105"
+          >
+            {registerMutation.isPending ? (
+              <span className="loading loading-spinner loading-sm" />
+            ) : (
+              <>
+                Daftar Sekarang
+                <ArrowRight className="size-4" />
+              </>
+            )}
+          </button>
+        </form>
 
-          <p className="text-center text-sm text-base-content/70">
-            Sudah punya akun?{' '}
-            <Link to="/login" className="link link-primary font-semibold">
-              Masuk
-            </Link>
-          </p>
+        <div className="mt-6 border-t border-base-200 pt-5 text-center text-sm text-base-content/70">
+          Sudah punya akun?{' '}
+          <Link to="/login" className="font-semibold text-primary hover:underline">
+            Masuk
+          </Link>
         </div>
       </div>
-    </div>
+    </AuthLayout>
   )
 }

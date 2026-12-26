@@ -1,5 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Crown, LogOut, MessageCircle, Shield, UserMinus, UserPlus, Users, X } from 'lucide-react'
+import {
+  Crown,
+  LogOut,
+  MessageCircle,
+  MessageSquarePlus,
+  Search,
+  Shield,
+  UserMinus,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { ApiError, contactsApi, roomsApi } from '../../../lib/api'
 import { Avatar } from '../../../shared/components/Avatar'
@@ -47,25 +58,40 @@ export function NewDirectModal({
 
   return (
     <div className="modal modal-open">
-      <div className="modal-box max-w-md">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-lg font-bold">Obrolan Baru</h3>
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm btn-circle">
+      <div className="modal-box animate-fade-up max-w-md rounded-3xl border border-base-300/80 p-6 shadow-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-primary/14 text-primary">
+              <MessageSquarePlus className="size-4.5" />
+            </span>
+            <div>
+              <h3 className="text-base font-bold">Obrolan Baru</h3>
+              <p className="text-xs text-base-content/55">Pilih kontak untuk mulai berkirim pesan</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex size-8 items-center justify-center rounded-xl text-base-content/60 hover:bg-base-200"
+          >
             <X className="size-4" />
           </button>
         </div>
 
-        <input
-          type="text"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Cari kontak..."
-          className="input input-bordered input-sm mb-3 w-full"
-        />
+        <label className="mb-3 flex h-10 w-full items-center gap-2 rounded-xl border border-base-300 bg-base-200/60 px-3 focus-within:border-primary focus-within:bg-base-100">
+          <Search className="size-4 text-base-content/45" />
+          <input
+            type="text"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Cari kontak..."
+            className="grow bg-transparent text-sm outline-none"
+          />
+        </label>
 
-        <div className="max-h-72 divide-y divide-base-200 overflow-y-auto">
+        <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
           {contacts.length === 0 && (
-            <p className="py-6 text-center text-sm text-base-content/60">
+            <p className="rounded-2xl border border-dashed border-base-300 py-8 text-center text-sm text-base-content/55">
               Belum ada kontak yang tersedia. Tambahkan teman di menu Kontak.
             </p>
           )}
@@ -77,20 +103,22 @@ export function NewDirectModal({
                 type="button"
                 disabled={openDirectMutation.isPending}
                 onClick={() => openDirectMutation.mutate(contact.oppositeId)}
-                className="flex w-full items-center gap-3 rounded-lg p-2.5 text-left transition hover:bg-base-200"
+                className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition hover:bg-primary/8"
               >
                 <Avatar name={name} src={contact.avatarUrl} size="sm" />
                 <div className="min-w-0 grow">
                   <p className="truncate text-sm font-semibold">{name}</p>
-                  <p className="truncate text-xs text-base-content/60">@{contact.username}</p>
+                  <p className="truncate text-xs text-base-content/55">@{contact.username}</p>
                 </div>
-                <MessageCircle className="size-4 text-primary" />
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <MessageCircle className="size-4" />
+                </span>
               </button>
             )
           })}
         </div>
       </div>
-      <div className="modal-backdrop" onClick={onClose} />
+      <div className="modal-backdrop bg-neutral/40 backdrop-blur-xs" onClick={onClose} />
     </div>
   )
 }
@@ -145,20 +173,29 @@ export function NewGroupModal({
 
   return (
     <div className="modal modal-open">
-      <div className="modal-box max-w-md">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-lg font-bold">
-            <Users className="size-5 text-primary" />
-            Buat Grup Baru
-          </h3>
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm btn-circle">
+      <div className="modal-box animate-fade-up max-w-md rounded-3xl border border-base-300/80 p-6 shadow-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-secondary/14 text-secondary">
+              <Users className="size-4.5" />
+            </span>
+            <div>
+              <h3 className="text-base font-bold">Buat Grup Baru</h3>
+              <p className="text-xs text-base-content/55">Terenkripsi E2EE untuk seluruh anggota</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex size-8 items-center justify-center rounded-xl text-base-content/60 hover:bg-base-200"
+          >
             <X className="size-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-base-content/70">Nama Grup</span>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-base-content/75">Nama Grup</span>
             <input
               type="text"
               value={name}
@@ -166,18 +203,21 @@ export function NewGroupModal({
               placeholder="Contoh: Tim Produk, Keluarga..."
               minLength={2}
               maxLength={50}
-              className="input input-bordered w-full"
+              className="input input-bordered h-11 w-full rounded-xl bg-base-200/50 focus:border-primary focus:bg-base-100"
               required
             />
           </label>
 
           <div>
-            <p className="mb-1.5 text-xs font-semibold text-base-content/70">
-              Pilih Anggota ({selectedIds.length} dipilih)
-            </p>
-            <div className="max-h-56 divide-y divide-base-200 overflow-y-auto rounded-xl border border-base-300">
+            <div className="mb-1.5 flex items-center justify-between">
+              <p className="text-xs font-semibold text-base-content/75">Pilih Anggota</p>
+              <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                {selectedIds.length} dipilih
+              </span>
+            </div>
+            <div className="max-h-56 space-y-1 overflow-y-auto rounded-2xl border border-base-300/80 bg-base-200/35 p-1.5">
               {(contactsQuery.data?.contacts ?? []).length === 0 && (
-                <p className="py-5 text-center text-xs text-base-content/60">
+                <p className="py-6 text-center text-xs text-base-content/55">
                   Belum ada kontak untuk ditambahkan.
                 </p>
               )}
@@ -187,7 +227,9 @@ export function NewGroupModal({
                 return (
                   <label
                     key={contact.oppositeId}
-                    className="flex cursor-pointer items-center gap-3 p-2.5 hover:bg-base-200/60"
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl p-2 transition ${
+                      checked ? 'bg-primary/12 ring-1 ring-primary/25' : 'hover:bg-base-100'
+                    }`}
                   >
                     <input
                       type="checkbox"
@@ -197,8 +239,8 @@ export function NewGroupModal({
                     />
                     <Avatar name={label} src={contact.avatarUrl} size="sm" />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{label}</p>
-                      <p className="truncate text-xs text-base-content/60">@{contact.username}</p>
+                      <p className="truncate text-sm font-semibold">{label}</p>
+                      <p className="truncate text-xs text-base-content/55">@{contact.username}</p>
                     </div>
                   </label>
                 )
@@ -206,21 +248,21 @@ export function NewGroupModal({
             </div>
           </div>
 
-          <div className="modal-action mt-2">
-            <button type="button" onClick={onClose} className="btn btn-ghost btn-sm">
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="btn btn-ghost btn-sm rounded-xl">
               Batal
             </button>
             <button
               type="submit"
               disabled={createGroupMutation.isPending}
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-sm rounded-xl border-0 bg-linear-to-r from-primary to-secondary px-4 shadow-sm"
             >
               Buat Grup
             </button>
           </div>
         </form>
       </div>
-      <div className="modal-backdrop" onClick={onClose} />
+      <div className="modal-backdrop bg-neutral/40 backdrop-blur-xs" onClick={onClose} />
     </div>
   )
 }
@@ -281,49 +323,59 @@ export function GroupMembersModal({
 
   return (
     <div className="modal modal-open">
-      <div className="modal-box max-w-md">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-bold">{data?.room.name || 'Info Grup'}</h3>
-            <p className="text-xs text-base-content/60">
-              {data?.members.length ?? 0} anggota · Kunci E2EE v{data?.room.currentKeyVersion ?? 1}
-            </p>
+      <div className="modal-box animate-fade-up max-w-md rounded-3xl border border-base-300/80 p-6 shadow-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Avatar name={data?.room.name || 'Grup'} size="md" isGroup />
+            <div>
+              <h3 className="text-base font-bold">{data?.room.name || 'Info Grup'}</h3>
+              <p className="text-xs text-base-content/55">
+                {data?.members.length ?? 0} anggota · Kunci E2EE v{data?.room.currentKeyVersion ?? 1}
+              </p>
+            </div>
           </div>
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm btn-circle">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex size-8 items-center justify-center rounded-xl text-base-content/60 hover:bg-base-200"
+          >
             <X className="size-4" />
           </button>
         </div>
 
         {membersQuery.isLoading && (
-          <div className="flex justify-center py-6">
+          <div className="flex justify-center py-8">
             <span className="loading loading-spinner loading-md text-primary" />
           </div>
         )}
 
         {data && (
           <div className="flex flex-col gap-4">
-            <div className="max-h-60 divide-y divide-base-200 overflow-y-auto">
+            <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
               {data.members.map((m) => {
                 const name = getDisplayName(m.displayName, m.username)
                 const isSelf = m.userId === currentUserId
                 const canKick = canManage && !isSelf && m.role !== 'owner'
                 return (
-                  <div key={m.userId} className="flex items-center justify-between gap-2 py-2">
+                  <div
+                    key={m.userId}
+                    className="flex items-center justify-between gap-2 rounded-2xl px-2.5 py-2 transition hover:bg-base-200/70"
+                  >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <Avatar name={name} src={m.avatarUrl} size="sm" />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          {name} {isSelf && <span className="text-xs opacity-60">(Anda)</span>}
+                        <p className="truncate text-sm font-semibold">
+                          {name} {isSelf && <span className="text-xs font-normal opacity-55">(Anda)</span>}
                         </p>
-                        <p className="flex items-center gap-1 text-xs text-base-content/60">
+                        <p className="flex items-center gap-1.5 text-xs text-base-content/55">
                           @{m.username}
                           {m.role === 'owner' && (
-                            <span className="badge badge-warning badge-xs gap-0.5">
+                            <span className="badge badge-warning badge-soft badge-xs gap-0.5 font-semibold">
                               <Crown className="size-2.5" /> Pemilik
                             </span>
                           )}
                           {m.role === 'admin' && (
-                            <span className="badge badge-info badge-xs gap-0.5">
+                            <span className="badge badge-info badge-soft badge-xs gap-0.5 font-semibold">
                               <Shield className="size-2.5" /> Admin
                             </span>
                           )}
@@ -334,7 +386,7 @@ export function GroupMembersModal({
                       <button
                         type="button"
                         onClick={() => removeMutation.mutate(m.userId)}
-                        className="btn btn-ghost btn-xs text-error"
+                        className="flex size-8 items-center justify-center rounded-xl text-error/80 transition hover:bg-error/10 hover:text-error"
                         title="Keluarkan dari grup"
                       >
                         <UserMinus className="size-4" />
@@ -347,23 +399,26 @@ export function GroupMembersModal({
 
             {canManage && data.addableContacts.length > 0 && (
               <div>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-base-content/60">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-base-content/55">
                   Tambah dari Kontak
                 </p>
-                <div className="max-h-36 divide-y divide-base-200 overflow-y-auto rounded-xl border border-base-300">
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded-2xl border border-base-300/80 bg-base-200/35 p-1.5">
                   {data.addableContacts.map((c) => {
                     const name = getDisplayName(c.displayName, c.username)
                     return (
-                      <div key={c.id} className="flex items-center justify-between gap-2 p-2">
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-base-100"
+                      >
                         <div className="flex min-w-0 items-center gap-2">
                           <Avatar name={name} src={c.avatarUrl} size="xs" />
-                          <span className="truncate text-sm">{name}</span>
+                          <span className="truncate text-sm font-medium">{name}</span>
                         </div>
                         <button
                           type="button"
                           disabled={addMutation.isPending}
                           onClick={() => addMutation.mutate(c.id)}
-                          className="btn btn-primary btn-xs gap-1"
+                          className="btn btn-primary btn-xs gap-1 rounded-lg"
                         >
                           <UserPlus className="size-3" />
                           Tambah
@@ -380,7 +435,7 @@ export function GroupMembersModal({
                 type="button"
                 disabled={removeMutation.isPending}
                 onClick={() => removeMutation.mutate(currentUserId)}
-                className="btn btn-outline btn-error btn-sm gap-1.5"
+                className="btn btn-outline btn-error btn-sm gap-1.5 rounded-xl"
               >
                 <LogOut className="size-4" />
                 Keluar dari Grup
@@ -389,7 +444,7 @@ export function GroupMembersModal({
           </div>
         )}
       </div>
-      <div className="modal-backdrop" onClick={onClose} />
+      <div className="modal-backdrop bg-neutral/40 backdrop-blur-xs" onClick={onClose} />
     </div>
   )
 }

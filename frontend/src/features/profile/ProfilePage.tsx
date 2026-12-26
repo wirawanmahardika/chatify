@@ -202,19 +202,26 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
   const fullName = getDisplayName(user.displayName, user.username)
 
   return (
-    <div className="h-full overflow-y-auto bg-base-200/60 p-4 sm:p-6">
-      <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-8">
-        <h1 className="text-2xl font-bold">Profil & Keamanan Akun</h1>
+    <div className="h-full overflow-y-auto bg-base-200 p-4 sm:p-6 lg:p-8">
+      <div className="mx-auto flex max-w-4xl flex-col gap-5 pb-10">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Profil & Keamanan Akun
+          </h1>
+          <p className="mt-1 text-sm text-base-content/60">
+            Kelola identitas publik, cadangan enkripsi E2EE, dan perangkat yang terhubung.
+          </p>
+        </div>
 
-        {/* Avatar + Identitas */}
-        <div className="card border border-base-300 bg-base-100 shadow-xs">
-          <div className="card-body gap-5">
-            <div className="flex flex-wrap items-center gap-4">
-              <Avatar name={fullName} src={user.avatarUrl} size="xl" />
-              <div className="flex flex-col gap-1">
-                <h2 className="text-lg font-bold">{fullName}</h2>
-                <p className="text-sm text-base-content/65">@{user.username}</p>
-                <div className="mt-1 flex flex-wrap gap-2">
+        {/* Kartu Identitas + Sampul */}
+        <div className="overflow-hidden rounded-3xl border border-base-300/80 bg-base-100 shadow-xs">
+          <div className="h-28 bg-linear-to-r from-slate-900 via-teal-800 to-emerald-700" />
+
+          <div className="px-5 pb-6 sm:px-7">
+            <div className="-mt-11 mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="relative rounded-full bg-base-100 p-1 shadow-md">
+                  <Avatar name={fullName} src={user.avatarUrl} size="xl" />
                   <input
                     ref={avatarInputRef}
                     type="file"
@@ -226,33 +233,48 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
                     type="button"
                     disabled={avatarUploadMutation.isPending}
                     onClick={() => avatarInputRef.current?.click()}
-                    className="btn btn-outline btn-xs gap-1.5"
+                    className="absolute right-0.5 bottom-0.5 flex size-8 items-center justify-center rounded-full bg-primary text-primary-content shadow-md ring-2 ring-base-100 transition hover:brightness-110"
+                    title="Ubah foto profil"
                   >
-                    <Camera className="size-3.5" />
-                    Ubah Foto
+                    <Camera className="size-4" />
                   </button>
-                  {user.avatarUrl && (
-                    <button
-                      type="button"
-                      onClick={() => avatarDeleteMutation.mutate()}
-                      className="btn btn-ghost btn-xs text-error"
-                    >
-                      Hapus Foto
-                    </button>
-                  )}
+                </div>
+
+                <div className="pb-1">
+                  <h2 className="text-xl font-extrabold tracking-tight">{fullName}</h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-base-content/60">
+                    <span>@{user.username}</span>
+                    {user.avatarUrl && (
+                      <>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={() => avatarDeleteMutation.mutate()}
+                          className="font-medium text-error hover:underline"
+                        >
+                          Hapus foto
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div className="ml-auto flex flex-col items-start gap-1 sm:items-end">
-                <span className="text-xs text-base-content/60">Kode Pertemanan</span>
+
+              <div className="flex flex-col items-start gap-1 rounded-2xl border border-base-300/80 bg-base-200/60 px-3.5 py-2 sm:items-end">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-base-content/55">
+                  Kode Pertemanan
+                </span>
                 <div className="flex items-center gap-1.5">
-                  <span className="badge badge-neutral badge-lg font-mono">{user.friendCode}</span>
+                  <span className="font-mono text-sm font-bold tracking-wider text-primary">
+                    {user.friendCode}
+                  </span>
                   <button
                     type="button"
                     onClick={async () => {
                       await navigator.clipboard.writeText(user.friendCode)
                       pushToast('success', 'Kode Pertemanan disalin')
                     }}
-                    className="btn btn-ghost btn-xs btn-square"
+                    className="flex size-7 items-center justify-center rounded-lg text-base-content/65 hover:bg-base-100 hover:text-primary"
                     title="Salin kode"
                   >
                     <Copy className="size-3.5" />
@@ -261,7 +283,7 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
                     type="button"
                     disabled={regenerateCodeMutation.isPending}
                     onClick={() => regenerateCodeMutation.mutate()}
-                    className="btn btn-ghost btn-xs btn-square"
+                    className="flex size-7 items-center justify-center rounded-lg text-base-content/65 hover:bg-base-100 hover:text-primary"
                     title="Buat kode baru"
                   >
                     <RefreshCw className="size-3.5" />
@@ -277,34 +299,34 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
               }}
               className="grid gap-4 sm:grid-cols-2"
             >
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-base-content/70">Nama Tampilan</span>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-base-content/75">Nama Tampilan</span>
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   maxLength={50}
-                  className="input input-bordered w-full"
+                  className="input input-bordered h-11 w-full rounded-xl bg-base-200/45 focus:border-primary focus:bg-base-100"
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-base-content/70">Email</span>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-base-content/75">Email</span>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   maxLength={100}
-                  className="input input-bordered w-full"
+                  className="input input-bordered h-11 w-full rounded-xl bg-base-200/45 focus:border-primary focus:bg-base-100"
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-base-content/70">Status Kehadiran</span>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-base-content/75">Status Kehadiran</span>
                 <select
                   value={presenceStatus}
                   onChange={(e) => setPresenceStatus(e.target.value as PresenceStatus)}
-                  className="select select-bordered w-full"
+                  className="select select-bordered h-11 w-full rounded-xl bg-base-200/45 focus:border-primary focus:bg-base-100"
                 >
                   <option value="online">Online</option>
                   <option value="idle">Sedang Tidak Aktif</option>
@@ -313,26 +335,27 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
                 </select>
               </label>
 
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-base-content/70">Status Kustom</span>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-base-content/75">Status Kustom</span>
                 <input
                   type="text"
                   value={customStatus}
                   onChange={(e) => setCustomStatus(e.target.value)}
                   maxLength={80}
                   placeholder="Sedang bekerja..."
-                  className="input input-bordered w-full"
+                  className="input input-bordered h-11 w-full rounded-xl bg-base-200/45 focus:border-primary focus:bg-base-100"
                 />
               </label>
 
-              <label className="flex flex-col gap-1 sm:col-span-2">
-                <span className="text-xs font-semibold text-base-content/70">Bio</span>
+              <label className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className="text-xs font-semibold text-base-content/75">Bio</span>
                 <textarea
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   maxLength={200}
                   rows={2}
-                  className="textarea textarea-bordered w-full"
+                  placeholder="Ceritakan sedikit tentang Anda..."
+                  className="textarea textarea-bordered w-full rounded-xl bg-base-200/45 focus:border-primary focus:bg-base-100"
                 />
               </label>
 
@@ -340,7 +363,7 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
                 <button
                   type="submit"
                   disabled={updateProfileMutation.isPending}
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary btn-sm rounded-xl border-0 bg-linear-to-r from-primary to-secondary px-5 shadow-sm"
                 >
                   Simpan Perubahan Profil
                 </button>
@@ -350,218 +373,261 @@ function ProfilePageContent({ user }: { user: AuthUser }) {
         </div>
 
         {/* Enkripsi End-to-End (E2EE) */}
-        <div className="card border border-base-300 bg-base-100 shadow-xs">
-          <div className="card-body gap-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="size-5 text-success" />
-                <h2 className="text-lg font-bold">Keamanan Enkripsi End-to-End (E2EE)</h2>
-              </div>
-              <span
-                className={`badge ${user.hasE2eeBackup ? 'badge-success' : 'badge-warning'} badge-sm`}
-              >
-                {user.hasE2eeBackup ? 'Cadangan Aktif' : 'Belum Dicadangkan'}
+        <div className="rounded-3xl border border-base-300/80 bg-base-100 p-5 shadow-xs sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 items-center justify-center rounded-2xl bg-success/12 text-success">
+                <ShieldCheck className="size-5" />
               </span>
-            </div>
-            <p className="text-xs text-base-content/70">
-              Kunci privat Anda disimpan di browser ini. Buat cadangan terenkripsi dengan passphrase
-              agar bisa memulihkan pesan saat masuk dari perangkat baru.
-            </p>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <form onSubmit={handleCreateBackup} className="flex flex-col gap-2.5 rounded-xl bg-base-200/50 p-4">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-                  <KeyRound className="size-4" />
-                  Buat / Perbarui Cadangan Kunci
-                </h3>
-                <input
-                  type="password"
-                  value={backupPass}
-                  onChange={(e) => setBackupPass(e.target.value)}
-                  placeholder="Passphrase baru (min. 8 karakter)"
-                  minLength={8}
-                  className="input input-bordered input-sm w-full"
-                  required
-                />
-                <input
-                  type="password"
-                  value={backupConfirm}
-                  onChange={(e) => setBackupConfirm(e.target.value)}
-                  placeholder="Ulangi passphrase"
-                  minLength={8}
-                  className="input input-bordered input-sm w-full"
-                  required
-                />
-                <button type="submit" disabled={e2eeBusy} className="btn btn-primary btn-sm">
-                  Enkripsi & Simpan Cadangan
-                </button>
-              </form>
-
-              <form onSubmit={handleRestoreBackup} className="flex flex-col gap-2.5 rounded-xl bg-base-200/50 p-4">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-                  <RefreshCw className="size-4" />
-                  Pulihkan Kunci dari Cadangan
-                </h3>
-                <input
-                  type="password"
-                  value={restorePass}
-                  onChange={(e) => setRestorePass(e.target.value)}
-                  placeholder="Masukkan passphrase cadangan"
-                  className="input input-bordered input-sm w-full"
-                  required
-                />
-                <div className="mt-auto flex flex-wrap gap-2">
-                  <button type="submit" disabled={e2eeBusy} className="btn btn-outline btn-sm">
-                    Pulihkan Kunci
-                  </button>
-                  <button
-                    type="button"
-                    disabled={e2eeBusy}
-                    onClick={handleResetE2EE}
-                    className="btn btn-ghost btn-sm text-error"
-                  >
-                    Reset Kunci Baru
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-
-        {/* Ubah Kata Sandi */}
-        <div className="card border border-base-300 bg-base-100 shadow-xs">
-          <div className="card-body gap-4">
-            <div className="flex items-center gap-2">
-              <Lock className="size-5 text-primary" />
-              <h2 className="text-lg font-bold">Ubah Kata Sandi</h2>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                changePasswordMutation.mutate()
-              }}
-              className="grid gap-3 sm:grid-cols-3"
-            >
-              <input
-                type="password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Kata sandi saat ini"
-                className="input input-bordered input-sm w-full"
-                required
-              />
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Kata sandi baru (min. 8)"
-                minLength={8}
-                className="input input-bordered input-sm w-full"
-                required
-              />
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Konfirmasi sandi baru"
-                minLength={8}
-                className="input input-bordered input-sm w-full"
-                required
-              />
-              <div className="sm:col-span-3">
-                <button
-                  type="submit"
-                  disabled={changePasswordMutation.isPending}
-                  className="btn btn-primary btn-sm"
-                >
-                  Perbarui Kata Sandi
-                </button>
+              <div>
+                <h2 className="text-base font-bold sm:text-lg">
+                  Keamanan Enkripsi End-to-End (E2EE)
+                </h2>
+                <p className="text-xs text-base-content/60">
+                  Kunci privat disimpan di browser Anda dan dapat dicadangkan terenkripsi.
+                </p>
               </div>
-            </form>
-          </div>
-        </div>
-
-        {/* Sesi Perangkat Aktif */}
-        <div className="card border border-base-300 bg-base-100 shadow-xs">
-          <div className="card-body gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Laptop className="size-5 text-primary" />
-                <h2 className="text-lg font-bold">Sesi Perangkat Aktif</h2>
-              </div>
-              {(sessionsQuery.data?.sessions.length ?? 0) > 1 && (
-                <button
-                  type="button"
-                  onClick={() => revokeOthersMutation.mutate()}
-                  className="btn btn-outline btn-error btn-xs"
-                >
-                  Keluarkan Semua Perangkat Lain
-                </button>
-              )}
             </div>
-
-            <div className="divide-y divide-base-200">
-              {sessionsQuery.data?.sessions.map((s) => (
-                <div key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">
-                      {s.userAgent || 'Perangkat tidak dikenal'}{' '}
-                      {s.isCurrent && <span className="badge badge-primary badge-xs ml-1">Sesi Ini</span>}
-                    </p>
-                    <p className="text-xs text-base-content/60">
-                      IP: {s.ipAddress || '-'} · Aktif {formatRoomTime(s.lastActiveAt)}
-                    </p>
-                  </div>
-                  {!s.isCurrent && (
-                    <button
-                      type="button"
-                      onClick={() => revokeSessionMutation.mutate(s.id)}
-                      className="btn btn-ghost btn-xs text-error"
-                    >
-                      Cabut
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Zona Bahaya: Nonaktifkan Akun */}
-        <div className="card border border-error/30 bg-base-100 shadow-xs">
-          <div className="card-body gap-3">
-            <div className="flex items-center gap-2 text-error">
-              <Trash2 className="size-5" />
-              <h2 className="text-lg font-bold">Nonaktifkan Akun</h2>
-            </div>
-            <p className="text-xs text-base-content/70">
-              Menonaktifkan akun akan mengeluarkan seluruh perangkat dan menyembunyikan profil Anda
-              dari pencarian pengguna lain.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                deleteAccountMutation.mutate()
-              }}
-              className="flex flex-wrap gap-2"
+            <span
+              className={`badge badge-soft font-semibold ${
+                user.hasE2eeBackup ? 'badge-success' : 'badge-warning'
+              }`}
             >
+              {user.hasE2eeBackup ? 'Cadangan Aktif' : 'Belum Dicadangkan'}
+            </span>
+          </div>
+
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <form
+              onSubmit={handleCreateBackup}
+              className="flex flex-col gap-3 rounded-2xl border border-base-300/75 bg-base-200/45 p-4"
+            >
+              <h3 className="flex items-center gap-2 text-sm font-bold">
+                <KeyRound className="size-4 text-primary" />
+                Buat / Perbarui Cadangan Kunci
+              </h3>
               <input
                 type="password"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-                placeholder="Masukkan kata sandi untuk konfirmasi"
-                className="input input-bordered input-sm w-64"
+                value={backupPass}
+                onChange={(e) => setBackupPass(e.target.value)}
+                placeholder="Passphrase baru (min. 8 karakter)"
+                minLength={8}
+                className="input input-bordered input-sm h-10 w-full rounded-xl bg-base-100"
+                required
+              />
+              <input
+                type="password"
+                value={backupConfirm}
+                onChange={(e) => setBackupConfirm(e.target.value)}
+                placeholder="Ulangi passphrase"
+                minLength={8}
+                className="input input-bordered input-sm h-10 w-full rounded-xl bg-base-100"
                 required
               />
               <button
                 type="submit"
-                disabled={deleteAccountMutation.isPending}
-                className="btn btn-error btn-sm"
+                disabled={e2eeBusy}
+                className="btn btn-primary btn-sm mt-auto rounded-xl border-0 bg-linear-to-r from-primary to-secondary"
               >
-                Nonaktifkan Akun
+                Enkripsi & Simpan Cadangan
               </button>
             </form>
+
+            <form
+              onSubmit={handleRestoreBackup}
+              className="flex flex-col gap-3 rounded-2xl border border-base-300/75 bg-base-200/45 p-4"
+            >
+              <h3 className="flex items-center gap-2 text-sm font-bold">
+                <RefreshCw className="size-4 text-secondary" />
+                Pulihkan Kunci dari Cadangan
+              </h3>
+              <input
+                type="password"
+                value={restorePass}
+                onChange={(e) => setRestorePass(e.target.value)}
+                placeholder="Masukkan passphrase cadangan"
+                className="input input-bordered input-sm h-10 w-full rounded-xl bg-base-100"
+                required
+              />
+              <div className="mt-auto flex flex-wrap gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={e2eeBusy}
+                  className="btn btn-outline btn-sm rounded-xl"
+                >
+                  Pulihkan Kunci
+                </button>
+                <button
+                  type="button"
+                  disabled={e2eeBusy}
+                  onClick={handleResetE2EE}
+                  className="btn btn-ghost btn-sm rounded-xl text-error hover:bg-error/10"
+                >
+                  Reset Kunci Baru
+                </button>
+              </div>
+            </form>
           </div>
+        </div>
+
+        {/* Ubah Kata Sandi */}
+        <div className="rounded-3xl border border-base-300/80 bg-base-100 p-5 shadow-xs sm:p-6">
+          <div className="mb-4 flex items-center gap-3">
+            <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+              <Lock className="size-5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold sm:text-lg">Ubah Kata Sandi</h2>
+              <p className="text-xs text-base-content/60">
+                Mengubah sandi akan mengeluarkan sesi aktif di perangkat lain.
+              </p>
+            </div>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              changePasswordMutation.mutate()
+            }}
+            className="grid gap-3 sm:grid-cols-3"
+          >
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Kata sandi saat ini"
+              className="input input-bordered input-sm h-10 w-full rounded-xl bg-base-200/45 focus:bg-base-100"
+              required
+            />
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Kata sandi baru (min. 8)"
+              minLength={8}
+              className="input input-bordered input-sm h-10 w-full rounded-xl bg-base-200/45 focus:bg-base-100"
+              required
+            />
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Konfirmasi sandi baru"
+              minLength={8}
+              className="input input-bordered input-sm h-10 w-full rounded-xl bg-base-200/45 focus:bg-base-100"
+              required
+            />
+            <div className="sm:col-span-3">
+              <button
+                type="submit"
+                disabled={changePasswordMutation.isPending}
+                className="btn btn-primary btn-sm rounded-xl border-0 bg-linear-to-r from-primary to-secondary px-5"
+              >
+                Perbarui Kata Sandi
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Sesi Perangkat Aktif */}
+        <div className="rounded-3xl border border-base-300/80 bg-base-100 p-5 shadow-xs sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 items-center justify-center rounded-2xl bg-info/12 text-info">
+                <Laptop className="size-5" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold sm:text-lg">Sesi Perangkat Aktif</h2>
+                <p className="text-xs text-base-content/60">
+                  Pantau dan cabut akses dari perangkat yang tidak lagi digunakan.
+                </p>
+              </div>
+            </div>
+            {(sessionsQuery.data?.sessions.length ?? 0) > 1 && (
+              <button
+                type="button"
+                onClick={() => revokeOthersMutation.mutate()}
+                className="btn btn-outline btn-error btn-xs rounded-xl"
+              >
+                Keluarkan Semua Perangkat Lain
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            {sessionsQuery.data?.sessions.map((s) => (
+              <div
+                key={s.id}
+                className={`flex items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-sm ${
+                  s.isCurrent
+                    ? 'border border-primary/25 bg-primary/8'
+                    : 'border border-base-300/60 bg-base-200/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">
+                    {s.userAgent || 'Perangkat tidak dikenal'}{' '}
+                    {s.isCurrent && (
+                      <span className="badge badge-primary badge-xs ml-1.5 font-semibold">
+                        Sesi Ini
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-xs text-base-content/60">
+                    IP: <span className="font-mono">{s.ipAddress || '-'}</span> · Aktif{' '}
+                    {formatRoomTime(s.lastActiveAt)}
+                  </p>
+                </div>
+                {!s.isCurrent && (
+                  <button
+                    type="button"
+                    onClick={() => revokeSessionMutation.mutate(s.id)}
+                    className="btn btn-ghost btn-xs rounded-xl text-error hover:bg-error/10"
+                  >
+                    Cabut
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Zona Bahaya: Nonaktifkan Akun */}
+        <div className="rounded-3xl border border-error/30 bg-error/5 p-5 shadow-xs sm:p-6">
+          <div className="mb-3 flex items-center gap-3 text-error">
+            <span className="flex size-10 items-center justify-center rounded-2xl bg-error/15">
+              <Trash2 className="size-5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold sm:text-lg">Nonaktifkan Akun</h2>
+              <p className="text-xs text-base-content/65">
+                Menonaktifkan akun akan mengeluarkan seluruh perangkat dan menyembunyikan profil
+                Anda.
+              </p>
+            </div>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              deleteAccountMutation.mutate()
+            }}
+            className="flex flex-wrap gap-2.5"
+          >
+            <input
+              type="password"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              placeholder="Masukkan kata sandi untuk konfirmasi"
+              className="input input-bordered input-sm h-10 w-64 rounded-xl bg-base-100"
+              required
+            />
+            <button
+              type="submit"
+              disabled={deleteAccountMutation.isPending}
+              className="btn btn-error btn-sm h-10 rounded-xl px-4"
+            >
+              Nonaktifkan Akun
+            </button>
+          </form>
         </div>
       </div>
     </div>

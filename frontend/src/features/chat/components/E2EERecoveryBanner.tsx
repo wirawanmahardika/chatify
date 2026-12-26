@@ -48,17 +48,19 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
   }
 
   return (
-    <div className="border-b border-warning/30 bg-warning/10 px-4 py-3 text-sm">
-      <div className="mx-auto flex max-w-4xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2.5">
-          <ShieldAlert className="mt-0.5 size-5 shrink-0 text-warning" />
+    <div className="border-b border-warning/30 bg-linear-to-r from-warning/14 via-warning/8 to-base-100 px-4 py-3 text-sm backdrop-blur-xs">
+      <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
+            <ShieldAlert className="size-4.5" />
+          </span>
           <div>
-            <p className="font-semibold text-base-content">
+            <p className="font-bold text-base-content">
               {status === 'needs_restore'
                 ? 'Pulihkan Kunci Enkripsi E2EE Anda'
                 : 'Kunci E2EE Terdaftar di Perangkat Lain'}
             </p>
-            <p className="text-xs text-base-content/75">
+            <p className="mt-0.5 text-xs leading-relaxed text-base-content/75">
               {status === 'needs_restore'
                 ? 'Masukkan passphrase cadangan untuk membuka riwayat pesan terenkripsi di perangkat ini.'
                 : 'Akun ini belum memiliki cadangan kunci di server. Anda dapat mereset kunci untuk memulai enkripsi baru di perangkat ini (pesan lama tidak akan terbaca).'}
@@ -74,10 +76,14 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
                 placeholder="Passphrase cadangan"
-                className="input input-bordered input-sm w-44"
+                className="input input-bordered input-sm w-44 rounded-xl bg-base-100"
                 required
               />
-              <button type="submit" disabled={loading} className="btn btn-primary btn-sm">
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn btn-primary btn-sm gap-1.5 rounded-xl border-0 bg-linear-to-r from-primary to-secondary shadow-xs"
+              >
                 <KeyRound className="size-3.5" />
                 Pulihkan
               </button>
@@ -88,7 +94,7 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
-              className="btn btn-ghost btn-sm text-error"
+              className="btn btn-ghost btn-sm gap-1.5 rounded-xl text-error hover:bg-error/10"
             >
               <RefreshCw className="size-3.5" />
               Reset Kunci
@@ -99,14 +105,14 @@ export function E2EERecoveryBanner({ onRestored }: { onRestored?: () => void }) 
                 type="button"
                 disabled={loading}
                 onClick={handleReset}
-                className="btn btn-error btn-sm"
+                className="btn btn-error btn-sm rounded-xl"
               >
                 Konfirmasi Reset
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmReset(false)}
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost btn-sm rounded-xl"
               >
                 Batal
               </button>
