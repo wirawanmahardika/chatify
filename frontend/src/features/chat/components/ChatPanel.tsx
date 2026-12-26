@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ShieldCheck } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, messagesApi, roomsApi } from '../../../lib/api'
 import { removeDecryptedMessage } from '../../../lib/db'
 import type { ChatMessage, ReactionEmoji, RoomSummary } from '../../../lib/types'
@@ -30,15 +30,21 @@ interface ChatPanelProps {
   currentUserId: string
   currentUsername: string
   currentDisplayName: string | null
+  initialJumpMsgId?: number | null
+  onJumpHandled?: () => void
   onBack: () => void
   onRoomRemoved: () => void
 }
+
+const MAX_JUMP_FETCH_PAGES = 30
 
 export function ChatPanel({
   roomId,
   currentUserId,
   currentUsername,
   currentDisplayName,
+  initialJumpMsgId,
+  onJumpHandled,
   onBack,
   onRoomRemoved,
 }: ChatPanelProps) {
@@ -53,11 +59,15 @@ export function ChatPanel({
   const [showSearch, setShowSearch] = useState(false)
   const [searchRevision, setSearchRevision] = useState(0)
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null)
+  const [pendingScrollMsgId, setPendingScrollMsgId] = useState<number | null>(null)
+  const [isJumping, setIsJumping] = useState(false)
 
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const prevLastMsgKeyRef = useRef<string | null>(null)
   const preserveScrollRef = useRef<{ prevHeight: number; prevTop: number } | null>(null)
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const handledInitialJumpRef = useRef<number | null>(null)
 
   const roomQuery = useQuery({
     queryKey: ['room', roomId],
@@ -138,6 +148,105 @@ export function ChatPanel({
     void messagesQuery.fetchNextPage()
   }
 
+  const triggerHighlight = useCallback((msgId: number) => {
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current)
+    }
+    setHighlightedMsgId(msgId)
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedMsgId(null)
+      highlightTimerRef.current = null
+    }, 2500)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current)
+      }
+    }
+  }, [])
+
+  const scrollToMessageElement = useCallback(
+    (msgId: number): boolean => {
+      const el = document.getElementById(`msg-${msgId}`)
+      if (!el) return false
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      triggerHighlight(msgId)
+      return true
+    },
+    [triggerHighlight],
+  )
+
+  const jumpToMessage = useCallback(
+    async (msgId: number) => {
+      if (scrollToMessageElement(msgId)) return
+
+      setIsJumping(true)
+      try {
+        let found = false
+        for (let attempt = 0; attempt < MAX_JUMP_FETCH_PAGES; attempt++) {
+          const currentData = queryClient.getQueryData<{
+            pages: Array<{ messages: ChatMessage[]; hasMore: boolean; nextCursor: number | null }>
+          }>(['messages', roomId])
+
+          if (currentData?.pages.some((p) => p.messages.some((m) => m.id === msgId))) {
+            found = true
+            break
+          }
+
+          const lastPage = currentData?.pages[currentData.pages.length - 1]
+          if (!lastPage || !lastPage.hasMore || lastPage.nextCursor === null) {
+            break
+          }
+
+          const result = await messagesQuery.fetchNextPage()
+          if (result.data?.pages.some((p) => p.messages.some((m) => m.id === msgId))) {
+            found = true
+            break
+          }
+          const latestLastPage = result.data?.pages[result.data.pages.length - 1]
+          if (!latestLastPage?.hasMore) {
+            break
+          }
+        }
+
+        if (found) {
+          setPendingScrollMsgId(msgId)
+        } else {
+          pushToast('info', 'Pesan tidak ditemukan di riwayat ruang ini atau sudah dihapus')
+        }
+      } catch {
+        pushToast('error', 'Gagal memuat halaman pesan yang dicari')
+      } finally {
+        setIsJumping(false)
+      }
+    },
+    [messagesQuery, pushToast, queryClient, roomId, scrollToMessageElement],
+  )
+
+  // Setelah halaman pesan lama selesai dirender, gulir ke pesan target
+  useEffect(() => {
+    if (pendingScrollMsgId === null) return
+    const targetId = pendingScrollMsgId
+    const frame = requestAnimationFrame(() => {
+      if (scrollToMessageElement(targetId)) {
+        setPendingScrollMsgId(null)
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [pendingScrollMsgId, allMessages.length, scrollToMessageElement])
+
+  // Tangani loncatan pesan dari pencarian global di sidebar
+  useEffect(() => {
+    if (!initialJumpMsgId || !messagesQuery.isSuccess) return
+    if (handledInitialJumpRef.current === initialJumpMsgId) return
+    handledInitialJumpRef.current = initialJumpMsgId
+    void jumpToMessage(initialJumpMsgId).finally(() => {
+      onJumpHandled?.()
+    })
+  }, [initialJumpMsgId, messagesQuery.isSuccess, jumpToMessage, onJumpHandled])
+
   const muteMutation = useMutation({
     mutationFn: () => roomsApi.toggleMute(roomId),
     onSuccess: (res) => {
@@ -206,13 +315,8 @@ export function ChatPanel({
         <ChatSearchBar
           roomId={roomId}
           revision={searchRevision}
-          onSelectMessage={(msgId) => {
-            setHighlightedMsgId(msgId)
-            document
-              .getElementById(`msg-${msgId}`)
-              ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-            setTimeout(() => setHighlightedMsgId(null), 2500)
-          }}
+          isJumping={isJumping}
+          onSelectMessage={(msgId) => void jumpToMessage(msgId)}
           onClose={() => setShowSearch(false)}
         />
       )}

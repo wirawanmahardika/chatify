@@ -13,10 +13,12 @@ import { useSearchParams } from 'react-router'
 import { useAuthSession } from '../../app/authQuery'
 import { roomsApi } from '../../lib/api'
 import { e2eeEngine, isE2EECiphertext } from '../../lib/crypto/e2ee'
+import { type DecryptedMessageRecord, searchAllDecryptedMessages } from '../../lib/db'
 import type { RoomSummary } from '../../lib/types'
 import { Avatar } from '../../shared/components/Avatar'
-import { formatRoomTime, getDisplayName } from '../../shared/utils/format'
+import { formatMessageTime, formatRoomTime, getDisplayName } from '../../shared/utils/format'
 import { ChatPanel } from './components/ChatPanel'
+import { HighlightMatch } from './components/ChatSearchBar'
 import { E2EEBackupPrompt } from './components/E2EEBackupPrompt'
 import { E2EERecoveryBanner } from './components/E2EERecoveryBanner'
 import { NewDirectModal, NewGroupModal } from './components/GroupModals'
@@ -165,10 +167,37 @@ export function ChatWorkspace() {
   const { data: session } = useAuthSession()
   const [searchParams, setSearchParams] = useSearchParams()
   const [filter, setFilter] = useState('')
+  const [globalSearchState, setGlobalSearchState] = useState<{
+    query: string
+    rows: DecryptedMessageRecord[]
+  }>({ query: '', rows: [] })
+  const [pendingJump, setPendingJump] = useState<{ roomId: string; msgId: number } | null>(null)
   const [showNewDirect, setShowNewDirect] = useState(false)
   const [showNewGroup, setShowNewGroup] = useState(false)
 
   const activeRoomId = searchParams.get('room')
+  const trimmedFilter = filter.trim()
+
+  useEffect(() => {
+    if (trimmedFilter.length < 2) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void searchAllDecryptedMessages(trimmedFilter, 20).then((rows) => {
+        if (!cancelled) {
+          setGlobalSearchState({ query: trimmedFilter, rows })
+        }
+      })
+    }, 180)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [trimmedFilter])
+
+  const globalMessageResults =
+    trimmedFilter.length >= 2 && globalSearchState.query === trimmedFilter
+      ? globalSearchState.rows
+      : []
 
   const roomsQuery = useQuery({
     queryKey: ['rooms'],
@@ -184,8 +213,17 @@ export function ChatWorkspace() {
   }
 
   const allRooms = roomsQuery.data?.rooms ?? []
+  const roomTitleById = new Map<string, string>()
+  for (const r of allRooms) {
+    roomTitleById.set(
+      r.id,
+      r.type === 'group' ? r.name || 'Grup' : getDisplayName(r.opponentDisplayName, r.opponentName),
+    )
+  }
+  const visibleGlobalMessages = globalMessageResults.filter((m) => roomTitleById.has(m.roomId))
+
   const rooms = allRooms.filter((room) => {
-    const q = filter.trim().toLowerCase()
+    const q = trimmedFilter.toLowerCase()
     if (!q) return true
     const title =
       room.type === 'group'
@@ -252,7 +290,7 @@ export function ChatWorkspace() {
                 type="text"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder="Cari obrolan atau grup..."
+                placeholder="Cari obrolan, grup, atau pesan..."
                 className="grow bg-transparent text-sm outline-none placeholder:text-base-content/45"
               />
               {filter && (
@@ -283,17 +321,17 @@ export function ChatWorkspace() {
               </div>
             )}
 
-            {!roomsQuery.isLoading && rooms.length === 0 && (
+            {!roomsQuery.isLoading && rooms.length === 0 && visibleGlobalMessages.length === 0 && (
               <div className="mx-2 mt-6 rounded-2xl border border-dashed border-base-300 bg-base-200/40 px-5 py-10 text-center">
                 <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-2xl bg-primary/12 text-primary">
                   <MessageSquarePlus className="size-5" />
                 </div>
                 <p className="text-sm font-semibold text-base-content/85">
-                  {filter ? 'Obrolan tidak ditemukan' : 'Belum ada obrolan'}
+                  {filter ? 'Obrolan atau pesan tidak ditemukan' : 'Belum ada obrolan'}
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-base-content/55">
                   {filter
-                    ? 'Coba kata kunci lain untuk menemukan percakapan.'
+                    ? 'Coba kata kunci lain atau sinkronkan riwayat lama di dalam ruang obrolan.'
                     : 'Mulai obrolan baru atau tambahkan teman terlebih dahulu di menu Kontak.'}
                 </p>
                 {!filter && (
@@ -316,6 +354,43 @@ export function ChatWorkspace() {
                 onSelect={() => selectRoom(room.id)}
               />
             ))}
+
+            {trimmedFilter.length >= 2 && visibleGlobalMessages.length > 0 && (
+              <div className="mt-3 border-t border-base-300/70 pt-3">
+                <div className="mb-1.5 flex items-center justify-between px-2.5 text-[11px] font-bold tracking-wide text-base-content/55 uppercase">
+                  <span>Pesan Terenkripsi (Perangkat Ini)</span>
+                  <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] text-primary">
+                    {visibleGlobalMessages.length}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {visibleGlobalMessages.map((msg) => (
+                    <button
+                      key={`${msg.roomId}:${msg.id}`}
+                      type="button"
+                      onClick={() => {
+                        setPendingJump({ roomId: msg.roomId, msgId: msg.id })
+                        selectRoom(msg.roomId)
+                      }}
+                      className="flex w-full flex-col gap-0.5 rounded-xl px-3 py-2 text-left text-xs transition hover:bg-primary/8"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-base-content">
+                          {roomTitleById.get(msg.roomId) ?? 'Obrolan'}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-base-content/50">
+                          {formatMessageTime(msg.createdAt)}
+                        </span>
+                      </div>
+                      <p className="truncate text-base-content/75">
+                        <span className="font-medium text-primary">@{msg.username}: </span>
+                        <HighlightMatch text={msg.plaintext} query={trimmedFilter} />
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </aside>
 
@@ -328,6 +403,10 @@ export function ChatWorkspace() {
               currentUserId={user.id}
               currentUsername={user.username}
               currentDisplayName={user.displayName}
+              initialJumpMsgId={
+                pendingJump && pendingJump.roomId === activeRoomId ? pendingJump.msgId : null
+              }
+              onJumpHandled={() => setPendingJump(null)}
               onBack={() => selectRoom(null)}
               onRoomRemoved={() => selectRoom(null)}
             />

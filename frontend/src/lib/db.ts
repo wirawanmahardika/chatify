@@ -43,6 +43,40 @@ export async function cacheDecryptedMessage(record: Omit<DecryptedMessageRecord,
   }
 }
 
+export async function cacheDecryptedMessagesBulk(
+  records: Array<Omit<DecryptedMessageRecord, 'updatedAt'>>,
+) {
+  if (records.length === 0) return
+  try {
+    const now = Date.now()
+    await localDb.decryptedMessages.bulkPut(records.map((r) => ({ ...r, updatedAt: now })))
+  } catch {
+    // Abaikan jika IndexedDB tidak tersedia
+  }
+}
+
+export async function countDecryptedRoomMessages(roomId: string): Promise<number> {
+  try {
+    return await localDb.decryptedMessages.where('roomId').equals(roomId).count()
+  } catch {
+    return 0
+  }
+}
+
+export async function getOldestCachedRoomMessageId(roomId: string): Promise<number | null> {
+  try {
+    const allInRoom = await localDb.decryptedMessages.where('roomId').equals(roomId).toArray()
+    if (allInRoom.length === 0) return null
+    let minId = allInRoom[0].id
+    for (let i = 1; i < allInRoom.length; i++) {
+      if (allInRoom[i].id < minId) minId = allInRoom[i].id
+    }
+    return minId
+  } catch {
+    return null
+  }
+}
+
 export async function searchDecryptedRoomMessages(
   roomId: string,
   query: string,
@@ -54,6 +88,24 @@ export async function searchDecryptedRoomMessages(
   try {
     const allInRoom = await localDb.decryptedMessages.where('roomId').equals(roomId).toArray()
     return allInRoom
+      .filter((item) => item.plaintext.toLowerCase().includes(normalized))
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit)
+  } catch {
+    return []
+  }
+}
+
+export async function searchAllDecryptedMessages(
+  query: string,
+  limit = 20,
+): Promise<DecryptedMessageRecord[]> {
+  const normalized = query.trim().toLowerCase()
+  if (normalized.length < 2) return []
+
+  try {
+    const all = await localDb.decryptedMessages.toArray()
+    return all
       .filter((item) => item.plaintext.toLowerCase().includes(normalized))
       .sort((a, b) => b.id - a.id)
       .slice(0, limit)
