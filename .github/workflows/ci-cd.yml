@@ -14,11 +14,16 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  VPS_USER: deploy
+  VPS_PORT: 22
+  DEPLOY_PATH: /opt/chatify
+  SERVICE_NAME: chatify
+
 jobs:
   ci:
-    name: Quality Checks, Tests, Build & Deploy
+    name: Check & Build
     runs-on: ubuntu-latest
-    environment: production
 
     steps:
       - name: Checkout repository
@@ -29,117 +34,109 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install backend dependencies
-        working-directory: backend
-        run: bun install --frozen-lockfile
-
-      - name: Lint backend (Biome)
-        working-directory: backend
-        run: bun run lint
-
-      - name: Typecheck backend (TypeScript)
-        working-directory: backend
-        run: bun run typecheck
-
-      - name: Run backend unit & integration tests
+      - name: Backend check & build
         working-directory: backend
         env:
           NODE_ENV: test
-        run: bun test
+        run: |
+          bun install --frozen-lockfile
+          bun run check
+          bun run build
 
-      - name: Build self-contained backend server binary
-        working-directory: backend
-        run: bun run build
-
-      - name: Install frontend dependencies
+      - name: Frontend lint & build
         working-directory: frontend
-        run: bun install --frozen-lockfile
+        run: |
+          bun install --frozen-lockfile
+          bun run lint
+          bun run build
 
-      - name: Lint frontend (oxlint)
-        working-directory: frontend
-        run: bun run lint
+      - name: Upload release bundle
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          retention-days: 1
+          path: |
+            backend/server
+            frontend/dist/
 
-      - name: Build & typecheck frontend (Vite + TypeScript)
-        working-directory: frontend
-        run: bun run build
+  deploy:
+    name: Deploy to VPS
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
 
+    steps:
       - name: Validate deployment secrets
-        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
-          VPS_SERVICE_NAME: ${{ secrets.VPS_SERVICE_NAME }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
         run: |
-          for var in VPS_HOST VPS_USER VPS_SSH_KEY VPS_DEPLOY_PATH VPS_SERVICE_NAME; do
+          for var in VPS_HOST VPS_SSH_KEY VPS_SSH_KNOWN_HOSTS; do
             if [ -z "${!var}" ]; then
-              echo "Error: GitHub Secret '$var' belum dikonfigurasi."
+              echo "Error: GitHub Secret '$var' belum dikonfigurasi pada environment production."
               exit 1
             fi
           done
 
-      - name: Setup SSH key
-        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      - name: Download release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
+          path: ./release
+
+      - name: Setup SSH
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
         run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          PORT="${VPS_PORT:-22}"
-          ssh-keyscan -p "$PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
 
-      - name: Upload binary & restart systemd service (with auto-rollback)
-        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      - name: Deploy & healthcheck (with rollback)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
-          VPS_SERVICE_NAME: ${{ secrets.VPS_SERVICE_NAME }}
         run: |
-          PORT="${VPS_PORT:-22}"
-          SSH_OPTS="-i ~/.ssh/id_deploy -p $PORT -o StrictHostKeyChecking=accept-new"
+          SSH_OPTS="-i ~/.ssh/id_deploy -p ${VPS_PORT} -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes"
+          TARGET="${VPS_USER}@${VPS_HOST}"
 
-          # Pastikan direktori tujuan ada
-          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" "mkdir -p '${VPS_DEPLOY_PATH}'"
+          rsync -az -e "ssh $SSH_OPTS" ./release/backend/server "${TARGET}:${DEPLOY_PATH}/bin/server.new"
+          rsync -az --delete -e "ssh $SSH_OPTS" ./release/frontend/dist/ "${TARGET}:${DEPLOY_PATH}/frontend.new/"
 
-          # Upload ke file sementara (menghindari error 'Text file busy')
-          rsync -az --progress -e "ssh $SSH_OPTS" ./backend/server "${VPS_USER}@${VPS_HOST}:${VPS_DEPLOY_PATH}/server.new"
-
-          # Swap atomik + restart systemd + verifikasi & rollback otomatis jika gagal start
-          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" bash -s -- "${VPS_DEPLOY_PATH}" "${VPS_SERVICE_NAME}" << 'EOF'
+          ssh $SSH_OPTS "$TARGET" bash -s -- "$DEPLOY_PATH" "$SERVICE_NAME" << 'EOF'
             set -euo pipefail
             DEPLOY_PATH="$1"
             SERVICE_NAME="$2"
 
-            cd "$DEPLOY_PATH"
-            chmod +x server.new
+            chmod +x "${DEPLOY_PATH}/bin/server.new"
+            [ -f "${DEPLOY_PATH}/bin/server" ] && cp -f "${DEPLOY_PATH}/bin/server" "${DEPLOY_PATH}/bin/server.bak"
+            rm -rf "${DEPLOY_PATH}/frontend.bak"
+            [ -d "${DEPLOY_PATH}/frontend" ] && cp -a "${DEPLOY_PATH}/frontend" "${DEPLOY_PATH}/frontend.bak"
 
-            if [ -f server ]; then
-              cp -f server server.bak
-            fi
+            mv -f "${DEPLOY_PATH}/bin/server.new" "${DEPLOY_PATH}/bin/server"
+            rsync -a --delete "${DEPLOY_PATH}/frontend.new/" "${DEPLOY_PATH}/frontend/"
+            rm -rf "${DEPLOY_PATH}/frontend.new"
 
-            mv -f server.new server
-
-            echo "Merestart service systemd: ${SERVICE_NAME}..."
             sudo systemctl restart "$SERVICE_NAME"
             sleep 2
 
-            if sudo systemctl is-active --quiet "$SERVICE_NAME"; then
-              echo "Deploy berhasil! Service ${SERVICE_NAME} aktif dan berjalan."
-              rm -f server.bak
+            if sudo systemctl is-active --quiet "$SERVICE_NAME" && curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then
+              echo "Deploy berhasil & healthcheck OK!"
+              rm -f "${DEPLOY_PATH}/bin/server.bak"
+              rm -rf "${DEPLOY_PATH}/frontend.bak"
             else
-              echo "Service ${SERVICE_NAME} gagal aktif! Melakukan rollback otomatis..."
+              echo "Deploy gagal, melakukan rollback otomatis..."
               sudo journalctl -u "$SERVICE_NAME" -n 30 --no-pager || true
-              if [ -f server.bak ]; then
-                mv -f server.bak server
-                sudo systemctl restart "$SERVICE_NAME" || true
+              [ -f "${DEPLOY_PATH}/bin/server.bak" ] && mv -f "${DEPLOY_PATH}/bin/server.bak" "${DEPLOY_PATH}/bin/server"
+              if [ -d "${DEPLOY_PATH}/frontend.bak" ]; then
+                rsync -a --delete "${DEPLOY_PATH}/frontend.bak/" "${DEPLOY_PATH}/frontend/"
+                rm -rf "${DEPLOY_PATH}/frontend.bak"
               fi
+              sudo systemctl restart "$SERVICE_NAME" || true
               exit 1
             fi
           EOF
